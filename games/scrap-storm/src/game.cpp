@@ -1,0 +1,749 @@
+#include "game.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace scrap {
+namespace {
+
+using r36s::Action;
+using r36s::GameScreen;
+using r36s::MenuCommand;
+
+constexpr float step = 1.0f / 120.0f;
+constexpr float invulnerability = 0.82f;
+constexpr std::array wave_times{0, 42, 94, 149, boss_time};
+struct Assault { float time; int count; };
+constexpr std::array assaults{
+    Assault{wave_times[1], 10}, Assault{wave_times[2], 16}, Assault{wave_times[3], 26},
+    Assault{177, 32}, Assault{199, 26},
+};
+
+Vec dir(float angle) { return {std::cos(angle), std::sin(angle)}; }
+Vec unit(Vec v)
+{
+    const float squared = length_sq(v);
+    return squared > 0.00001f ? v * (1 / std::sqrt(squared)) : Vec{};
+}
+
+float distance_sq(Vec a, Vec b) { return length_sq(a - b); }
+
+bool within(Vec a, Vec b, float radius) { return distance_sq(a, b) < radius * radius; }
+
+Vec in_yard(Vec p, float margin)
+{
+    return {std::clamp(p.x, left + margin, right - margin),
+            std::clamp(p.y, top + margin, bottom - margin)};
+}
+
+bool swept(Vec from, Vec to, Vec p, float radius)
+{
+    const Vec line = to - from;
+    const Vec offset = p - from;
+    const float squared = length_sq(line);
+    const float fraction = squared > 0 ? std::clamp(
+        (offset.x * line.x + offset.y * line.y) / squared, 0.0f, 1.0f) : 0.0f;
+    return within(from + line * fraction, p, radius);
+}
+
+std::uint32_t random(std::uint32_t &seed)
+{
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed;
+}
+
+float fraction(std::uint32_t &seed)
+{
+    return static_cast<float>(random(seed) >> 8) * (1.0f / 16777216.0f);
+}
+
+void burst(Game &game, Vec p, int count, bool blue)
+{
+    for (int i = 0; i < count && game.sparks.size() < spark_limit; ++i) {
+        const Vec heading = dir(fraction(game.effects_rng) * tau);
+        const float speed = 28 + fraction(game.effects_rng) * 139;
+        const float life = 0.15f + fraction(game.effects_rng) * 0.27f;
+        game.sparks.push_back({p, heading * speed, life, blue});
+    }
+}
+
+void spawn(Game &game, EnemyType type, Vec inlet, float entry = 0.55f)
+{
+    if (game.enemies.size() == enemy_limit) {
+        return;
+    }
+    const auto &spec = enemy_specs[index(type)];
+    game.enemies.push_back({type, in_yard(inlet, spec.radius + 1), {0, 1}, {},
+                            spec.health, entry, 0.9f + fraction(game.rng) * 1.4f});
+}
+
+Vec gate(Game &game)
+{
+    const float along = 0.09f + fraction(game.rng) * 0.82f;
+    switch (random(game.rng) % 4) {
+    case 0: return {left, top + along * (bottom - top)};
+    case 1: return {right, top + along * (bottom - top)};
+    case 2: return {left + along * (right - left), top};
+    default: return {left + along * (right - left), bottom};
+    }
+}
+
+void assault(Game &game)
+{
+    if (game.next_assault >= assaults.size() || game.elapsed < assaults[game.next_assault].time) {
+        return;
+    }
+    const int count = assaults[game.next_assault++].count;
+    const float phase = fraction(game.rng) * tau;
+    for (int i = 0; i < count && game.enemies.size() < enemy_limit - 1; ++i) {
+        const Vec direction = dir(phase + i * tau / count);
+        const float reach = 1 / std::max(std::abs(direction.x) / (right - center.x),
+                                         std::abs(direction.y) / (bottom - center.y));
+        const auto type = i % 8 == 0 ? EnemyType::Ram : EnemyType::Drone;
+        spawn(game, type, center + direction * reach, 0.85f + 0.06f * (i % 5));
+    }
+}
+
+void arrivals(Game &game, Events &events)
+{
+    const int next_wave = static_cast<int>(
+        std::upper_bound(wave_times.begin(), wave_times.end(), game.elapsed) - wave_times.begin());
+    if (next_wave != game.wave) {
+        game.wave = next_wave;
+        game.notice = wave_notice;
+    }
+    assault(game);
+    if (game.elapsed >= boss_time && !game.boss_spawned) {
+        if (game.enemies.size() == enemy_limit) {
+            game.enemies.pop_back();
+        }
+        const float side = game.player.y > center.y ? top : bottom;
+        spawn(game, EnemyType::Boss, {center.x, side}, 1.45f);
+        game.boss_spawned = true;
+        events.boss = true;
+        game.spawn_in = 2;
+    }
+    if (game.spawn_in > 0 || game.enemies.size() >= enemy_limit - 1) {
+        return;
+    }
+
+    const auto roll = random(game.rng) % 100;
+    EnemyType type = EnemyType::Drone;
+    if (game.wave >= 3 && roll < 14) {
+        type = EnemyType::Sentry;
+    } else if (game.wave >= 2 && roll < 42) {
+        type = EnemyType::Ram;
+    }
+    spawn(game, type, gate(game));
+    if (game.wave >= 3 && type == EnemyType::Drone) {
+        spawn(game, type, gate(game));
+    }
+    constexpr std::array intervals{1.48f, 1.33f, 1.08f, 0.76f, 1.38f};
+    game.spawn_in = intervals[static_cast<std::size_t>(game.wave - 1)];
+}
+
+void fire(Game &game, Vec origin, float angle, float speed)
+{
+    if (game.bolts.size() < bolt_limit) {
+        game.bolts.push_back({origin, dir(angle) * speed});
+    }
+}
+
+Vec enemy_motion(Game &game, Enemy &enemy, Vec target)
+{
+    const auto &spec = enemy_specs[index(enemy.type)];
+    if (enemy.windup > 0) {
+        enemy.windup -= step;
+        if (enemy.windup > 0) {
+            return {};
+        }
+        switch (enemy.type) {
+        case EnemyType::Ram:
+            enemy.rush = 0.46f;
+            break;
+        case EnemyType::Sentry:
+            fire(game, enemy.p, std::atan2(enemy.charge.y, enemy.charge.x), 159);
+            enemy.action = 2.35f;
+            break;
+        case EnemyType::Boss: {
+            const float aim = std::atan2(enemy.charge.y, enemy.charge.x);
+            if (enemy.alternate) {
+                const float turn = enemy.health <= boss_health / 2 ? 0.18f : 0.0f;
+                for (int i = 0; i < 10; ++i) {
+                    fire(game, enemy.p, aim + turn + i * tau / 10, 134);
+                }
+            } else {
+                for (int i = -2; i <= 2; ++i) {
+                    fire(game, enemy.p, aim + i * 0.19f, 192);
+                }
+            }
+            enemy.alternate = !enemy.alternate;
+            enemy.action = enemy.health <= boss_health / 2 ? 1.45f : 2.18f;
+            break;
+        }
+        case EnemyType::Drone: break;
+        }
+    }
+    if (enemy.rush > 0) {
+        enemy.rush -= step;
+        enemy.action = 1.55f;
+        return enemy.charge * 225;
+    }
+
+    enemy.direction = unit(target);
+    enemy.action -= step;
+    switch (enemy.type) {
+    case EnemyType::Drone:
+        return enemy.direction * (spec.speed + (game.wave - 1) * 4.0f);
+    case EnemyType::Ram:
+        if (enemy.action <= 0 && length_sq(target) < 170 * 170) {
+            enemy.windup = 0.63f;
+            enemy.charge = enemy.direction;
+        }
+        break;
+    case EnemyType::Sentry:
+        if (length_sq(target) < 174 * 174) {
+            if (enemy.action <= 0) {
+                enemy.windup = 0.58f;
+                enemy.charge = enemy.direction;
+            }
+            return {};
+        }
+        break;
+    case EnemyType::Boss:
+        if (enemy.action <= 0) {
+            enemy.windup = 0.66f;
+            enemy.charge = enemy.direction;
+        }
+        if (enemy.health <= boss_health / 2) {
+            return enemy.direction * 66;
+        }
+        break;
+    }
+    return enemy.direction * spec.speed;
+}
+
+void move_enemies(Game &game)
+{
+    // Resolve gently so a pack can crowd the cart without overlapping into one sprite.
+    for (std::size_t i = 0; i < game.enemies.size(); ++i) {
+        auto &enemy = game.enemies[i];
+        if (enemy.entry > 0) {
+            enemy.entry -= step;
+            continue;
+        }
+        const auto &spec = enemy_specs[index(enemy.type)];
+        enemy.flash = std::max(0.0f, enemy.flash - step);
+        enemy.orbit_guard = std::max(0.0f, enemy.orbit_guard - step);
+        Vec push{};
+        for (std::size_t j = i + 1; j < game.enemies.size(); ++j) {
+            auto &other = game.enemies[j];
+            if (other.entry > 0) {
+                continue;
+            }
+            const float gap = 0.83f * (spec.radius + enemy_specs[index(other.type)].radius);
+            const Vec between = other.p - enemy.p;
+            const float squared = length_sq(between);
+            if (squared >= gap * gap) {
+                continue;
+            }
+            const float distance = std::sqrt(squared);
+            const Vec away = distance > 0 ? between * (1 / distance) : Vec{1, 0};
+            const Vec separation = away * ((gap - distance) * 3.6f * step);
+            push = push - separation;
+            other.p = other.p + separation;
+        }
+        const Vec velocity = enemy_motion(game, enemy, game.player - enemy.p);
+        enemy.p = enemy.p + velocity * step + push;
+        enemy.p = in_yard(enemy.p, spec.radius * 0.70f);
+    }
+}
+
+void damage(Enemy &enemy, int amount)
+{
+    enemy.health -= amount;
+    enemy.flash = 0.10f;
+}
+
+void pulse(Game &game, Events &events)
+{
+    game.pulse_cooldown = pulse_period(game);
+    game.pulse_origin = game.player;
+    game.pulse_effect = pulse_duration;
+    game.shake = 0.15f;
+    events.pulse = true;
+    const float radius = pulse_radius(game);
+    const int power = 4 + 2 * game.ranks[index(Upgrade::Amplifier)];
+    for (auto &enemy : game.enemies) {
+        const float body = enemy_specs[index(enemy.type)].radius;
+        if (enemy.entry <= 0 && within(enemy.p, game.player, radius + body * 0.45f)) {
+            damage(enemy, power);
+            const float kick = enemy.type == EnemyType::Boss ? 6.0f : 22.0f;
+            enemy.p = in_yard(enemy.p + unit(enemy.p - game.player) * kick, body);
+        }
+    }
+    std::erase_if(game.bolts, [&](const Bolt &bolt) { return within(bolt.p, game.player, radius); });
+    burst(game, game.player, 12, true);
+}
+
+void orbit_attack(Game &game, Vec previous, float previous_angle)
+{
+    const int count = blade_count(game);
+    const auto power = 1 + game.ranks[index(Upgrade::Edge)];
+    std::array<Vec, max_blades> from{}, to{};
+    for (int blade = 0; blade < count; ++blade) {
+        from[blade] = previous + blade_offset(blade, previous_angle);
+        to[blade] = game.player + blade_offset(blade, game.angle);
+    }
+    for (auto &enemy : game.enemies) {
+        const float radius = enemy_specs[index(enemy.type)].radius + 8;
+        if (enemy.entry > 0 || enemy.orbit_guard > 0 || enemy.health <= 0 ||
+            !within(enemy.p, game.player, 70 + radius)) {
+            continue;
+        }
+        for (int blade = 0; blade < count; ++blade) {
+            if (swept(from[blade], to[blade], enemy.p, radius)) {
+                damage(enemy, power);
+                enemy.orbit_guard = 0.14f;
+                break;
+            }
+        }
+    }
+}
+
+void finish(Game &game, bool won, Events &events)
+{
+    game.screen = GameScreen::Over;
+    game.menu = {};
+    game.best = std::max(game.best, game.score);
+    game.won = won;
+    game.choosing = false;
+    events.ended = true;
+}
+
+void break_enemies(Game &game, Events &events)
+{
+    std::erase_if(game.enemies, [&](const Enemy &enemy) {
+        if (enemy.health > 0) {
+            return false;
+        }
+        const auto &spec = enemy_specs[index(enemy.type)];
+        game.score += spec.score;
+        ++game.kills;
+        ++events.kills;
+        if (enemy.type == EnemyType::Boss) {
+            burst(game, enemy.p, 46, false);
+            finish(game, true, events);
+        } else {
+            burst(game, enemy.p, 7, false);
+            const Vec drop = in_yard(enemy.p, 7);
+            if (game.salvage.size() < salvage_limit) {
+                game.salvage.push_back({drop, spec.salvage});
+            } else {
+                game.salvage[static_cast<std::size_t>(game.kills) % salvage_limit].value += spec.salvage;
+            }
+        }
+        return true;
+    });
+}
+
+void player_hit(Game &game, Vec origin, Events &events)
+{
+    if (game.invulnerable > 0) {
+        return;
+    }
+    --game.hull;
+    game.invulnerable = invulnerability;
+    game.recoil = unit(game.player - origin) * 195;
+    game.shake = 0.25f;
+    events.hit = true;
+    burst(game, game.player, 13, true);
+    if (game.hull <= 0) {
+        finish(game, false, events);
+    }
+}
+
+void hazards(Game &game, Events &events)
+{
+    std::erase_if(game.bolts, [&](Bolt &bolt) {
+        const Vec previous = bolt.p;
+        bolt.p = bolt.p + bolt.velocity * step;
+        if (swept(previous, bolt.p, game.player, player_radius + 4)) {
+            player_hit(game, previous, events);
+            return true;
+        }
+        return bolt.p.x < left - 5 || bolt.p.x > right + 5 ||
+               bolt.p.y < top - 5 || bolt.p.y > bottom + 5;
+    });
+    for (const auto &enemy : game.enemies) {
+        if (enemy.entry <= 0 && within(enemy.p, game.player,
+                                      player_radius + enemy_specs[index(enemy.type)].radius)) {
+            player_hit(game, enemy.p, events);
+        }
+    }
+}
+
+void offer_upgrades(Game &game)
+{
+    std::array<Upgrade, upgrades.size()> pool{};
+    int available = 0;
+    for (std::size_t i = 0; i < upgrades.size(); ++i) {
+        if (game.ranks[i] < upgrades[i].limit ||
+            (i == index(Upgrade::Repair) && game.hull < game.max_hull)) {
+            pool[available++] = static_cast<Upgrade>(i);
+        }
+    }
+    game.choice_count = std::min(available, 3);
+    if (game.choice_count == 0) {
+        return;
+    }
+    game.credit -= next_level(game);
+    ++game.level;
+    for (int i = 0; i < game.choice_count; ++i) {
+        const int pick = static_cast<int>(random(game.rng) % static_cast<unsigned>(available));
+        game.choices[i] = pool[pick];
+        pool[pick] = pool[--available];
+    }
+    game.choosing = true;
+    game.selection_ready = false;
+    game.confirm_ready = false;
+    game.choice_direction = 0;
+    game.selected = 0;
+    game.demo_time = 0;
+}
+
+void collect(Game &game, Events &events)
+{
+    const float range = magnet_radius(game);
+    std::erase_if(game.salvage, [&](Salvage &piece) {
+        const Vec offset = game.player - piece.p;
+        if (length_sq(offset) >= range * range) {
+            return false;
+        }
+        if (length_sq(offset) > 15 * 15) {
+            piece.p = piece.p + unit(offset) * ((240.0f + 2.0f * range) * step);
+            return false;
+        }
+        game.scrap += piece.value;
+        game.credit += piece.value;
+        game.pulse_cooldown = std::max(0.0f, game.pulse_cooldown - 0.13f * piece.value);
+        ++events.pickups;
+        return true;
+    });
+    if (game.credit >= next_level(game)) {
+        offer_upgrades(game);
+    }
+}
+
+void upgrade(Game &game, Events &events)
+{
+    const Upgrade chosen = game.choices[game.selected];
+    if (chosen != Upgrade::Repair) {
+        ++game.ranks[index(chosen)];
+    }
+    if (chosen == Upgrade::Hull) {
+        ++game.max_hull;
+        game.hull = std::min(game.hull + 2, game.max_hull);
+    }
+    if (chosen == Upgrade::Repair) {
+        game.hull = std::min(game.hull + 3, game.max_hull);
+    }
+    if (chosen == Upgrade::Capacitor) {
+        game.pulse_cooldown = std::max(0.0f, game.pulse_cooldown - 0.7f);
+    }
+    game.choosing = false;
+    events.upgrade = true;
+    if (game.credit >= next_level(game)) {
+        offer_upgrades(game);
+    }
+}
+
+void update_choice(Game &game, const r36s::Input &input, float delta, bool autoplay, Events &events)
+{
+    if (autoplay) {
+        game.demo_time += delta;
+        if (game.demo_time < 0.23f) {
+            return;
+        }
+        const auto priority = [&](Upgrade value) {
+            if (game.hull <= 3 && (value == Upgrade::Hull || value == Upgrade::Repair)) {
+                return 12;
+            }
+            constexpr std::array order{9, 7, 5, 6, 8, 4, 3, 1};
+            return order[index(value)];
+        };
+        for (int option = 1; option < game.choice_count; ++option) {
+            if (priority(game.choices[option]) > priority(game.choices[game.selected])) {
+                game.selected = option;
+            }
+        }
+        upgrade(game, events);
+        return;
+    }
+    const int direction = (input.move_y > 0.55f) - (input.move_y < -0.55f);
+    if (direction == 0) {
+        game.selection_ready = true;
+    }
+    if (game.selection_ready && direction != 0 && game.choice_direction != direction) {
+        game.selected = (game.selected + direction + game.choice_count) % game.choice_count;
+    }
+    game.choice_direction = direction;
+    if (!input.down[Action::Confirm] && !input.pressed[Action::Confirm]) {
+        game.confirm_ready = true;
+    }
+    if (game.confirm_ready && input.pressed[Action::Confirm]) {
+        upgrade(game, events);
+    }
+}
+
+struct Controls { Vec move; bool pulse; };
+
+Controls demo_controls(const Game &game)
+{
+    Vec goal = center + Vec{213 * std::cos(game.elapsed * 0.7f),
+                            115 * std::sin(game.elapsed * 0.7f)};
+    float best = 220 * 220;
+    for (const auto &piece : game.salvage) {
+        const float distance = distance_sq(piece.p, game.player);
+        if (distance < best) {
+            goal = piece.p;
+            best = distance;
+        }
+    }
+    const float radius = pulse_radius(game);
+    int nearby = 0;
+    Vec dodge{};
+    for (const auto &enemy : game.enemies) {
+        if (enemy.entry > 0) {
+            continue;
+        }
+        const Vec away = game.player - enemy.p;
+        const float distance = std::sqrt(length_sq(away));
+        if (enemy.type == EnemyType::Boss && best >= 86 * 86) {
+            const Vec out = unit(away);
+            goal = enemy.p + out * 64 + Vec{-out.y, out.x} * 42;
+        }
+        if (distance < radius) {
+            nearby += enemy.type == EnemyType::Boss ? 3 : 1;
+        }
+        const float safe = enemy.type == EnemyType::Boss ? 71.0f : 54.0f;
+        if (distance < safe) {
+            dodge = dodge + unit(away) * (2.15f * (1 - distance / safe));
+        }
+    }
+    for (const auto &bolt : game.bolts) {
+        const Vec future = bolt.p + bolt.velocity * 0.15f;
+        if (within(future, game.player, 33)) {
+            dodge = dodge + unit(game.player - future) * 1.45f;
+            ++nearby;
+        }
+    }
+    return {unit(unit(in_yard(goal, 12) - game.player) + dodge), nearby >= 2};
+}
+
+void tick(Game &game, Controls controls, Events &events)
+{
+    game.elapsed += step;
+    game.spawn_in -= step;
+    game.notice = std::max(0.0f, game.notice - step);
+    game.invulnerable = std::max(0.0f, game.invulnerable - step);
+    game.pulse_cooldown = std::max(0.0f, game.pulse_cooldown - step);
+    game.pulse_effect = std::max(0.0f, game.pulse_effect - step);
+    game.shake = std::max(0.0f, game.shake - step);
+
+    std::erase_if(game.sparks, [](Spark &spark) {
+        spark.p = spark.p + spark.velocity * step;
+        spark.life -= step;
+        return spark.life <= 0;
+    });
+
+    const Vec previous = game.player;
+    const float old_angle = game.angle;
+    if (length_sq(controls.move) > 1) {
+        controls.move = unit(controls.move);
+    }
+    if (length_sq(controls.move) > 0.015f) {
+        game.facing = unit(controls.move);
+    }
+    const float speed = 169 + 14 * game.ranks[index(Upgrade::Treads)];
+    game.player = in_yard(previous + (controls.move * speed + game.recoil) * step, player_radius);
+    game.recoil = game.recoil * (1 - 10 * step);
+    game.angle = std::fmod(game.angle + 2.92f * (1 + 0.18f * game.ranks[index(Upgrade::Rotor)]) * step, tau);
+
+    arrivals(game, events);
+    move_enemies(game);
+    if (controls.pulse && game.pulse_cooldown == 0) {
+        pulse(game, events);
+    }
+    orbit_attack(game, previous, old_angle);
+    break_enemies(game, events);
+    if (game.screen == GameScreen::Play) {
+        hazards(game, events);
+    }
+    if (game.screen == GameScreen::Play) {
+        collect(game, events);
+    }
+}
+
+} // namespace
+
+float length_sq(Vec v) { return v.x * v.x + v.y * v.y; }
+
+int blade_count(const Game &game)
+{
+    constexpr std::array thresholds{0, 4, 12, 25, 43, 66, 96, 130};
+    static_assert(thresholds.size() == max_blades);
+    return static_cast<int>(std::upper_bound(thresholds.begin(), thresholds.end(), game.scrap) - thresholds.begin());
+}
+
+Vec blade_offset(int blade, float angle)
+{
+    // Add blades into the gaps so earning a piece never teleports existing blades.
+    constexpr std::array offsets{0.0f, 0.5f, 0.25f, 0.75f, 0.125f, 0.625f, 0.375f, 0.875f};
+    return dir(angle + offsets[blade] * tau) * (blade < 4 ? 37.0f : 54.0f);
+}
+
+void start_round(Game &game, std::uint32_t seed)
+{
+    Game next;
+    next.screen = GameScreen::Play;
+    next.best = game.best;
+    next.rng = seed == 0 ? 1 : seed;
+    next.effects_rng = next.rng ^ 0xa2b94f45u;
+    if (next.effects_rng == 0) {
+        next.effects_rng = 1;
+    }
+    next.enemies.reserve(enemy_limit);
+    next.bolts.reserve(bolt_limit);
+    next.salvage.reserve(salvage_limit);
+    next.sparks.reserve(spark_limit);
+    game = std::move(next);
+}
+
+Events update(Game &game, const r36s::Input &input, float delta, bool autoplay)
+{
+    Events events{};
+    if (game.screen != GameScreen::Play) {
+        MenuCommand command = game.menu.update(game.screen, input, delta);
+        if (autoplay && game.screen == GameScreen::Title && command == MenuCommand::None) {
+            if ((game.demo_time += delta) >= 0.55f) {
+                command = MenuCommand::Start;
+            }
+        }
+        switch (command) {
+        case MenuCommand::Start: start_round(game, random(game.rng)); break;
+        case MenuCommand::Resume: game.screen = GameScreen::Play; game.menu = {}; break;
+        case MenuCommand::Title: game.screen = GameScreen::Title; game.menu = {}; break;
+        case MenuCommand::Exit: game.quit = true; break;
+        case MenuCommand::None: break;
+        }
+        return events;
+    }
+    if (input.pressed[Action::Pause]) {
+        game.screen = GameScreen::Pause;
+        game.menu = {};
+        game.pulse_queued = false;
+        return events;
+    }
+    if (game.choosing) {
+        update_choice(game, input, delta, autoplay, events);
+        return events;
+    }
+
+    // A tap can arrive on a frame that has no simulation step.
+    game.pulse_queued = game.pulse_queued || input.pressed[Action::Confirm];
+    game.carry += std::clamp(delta, 0.0f, 0.25f);
+    while (game.carry >= step && game.screen == GameScreen::Play && !game.choosing) {
+        game.carry -= step;
+        const Controls controls = autoplay ? demo_controls(game) :
+            Controls{{input.move_x, input.move_y}, game.pulse_queued};
+        tick(game, controls, events);
+        game.pulse_queued = false;
+    }
+    if (game.choosing || game.screen != GameScreen::Play) {
+        game.carry = 0;
+    }
+    return events;
+}
+
+bool debug_state(Game &game, std::string_view state)
+{
+    if (state == "title") {
+        return true;
+    }
+    if (state == "help") {
+        game.menu.show_help();
+        return true;
+    }
+    if (state != "play" && state != "pause" && state != "upgrade" && state != "boss" &&
+        state != "over" && state != "win") {
+        return false;
+    }
+    start_round(game, 731);
+    if (state == "play") {
+        return true;
+    }
+    game.elapsed = state == "boss" || state == "win" ? 215.0f : 109.0f;
+    game.next_assault = static_cast<std::size_t>(
+        std::ranges::upper_bound(assaults, game.elapsed, {}, &Assault::time) - assaults.begin());
+    game.wave = game.elapsed >= boss_time ? 5 : 3;
+    game.spawn_in = 1.9f;
+    game.score = 860;
+    game.kills = 57;
+    game.hull = 4;
+    game.scrap = 57;
+    game.credit = 13;
+    game.level = 5;
+    game.ranks[index(Upgrade::Rotor)] = 2;
+    game.ranks[index(Upgrade::Edge)] = 2;
+    game.ranks[index(Upgrade::Magnet)] = 1;
+    game.angle = 0.28f;
+    game.player = {329, 252};
+    if (state == "boss" || state == "win") {
+        game.boss_spawned = true;
+        spawn(game, EnemyType::Boss, {431, 173}, 0);
+        game.enemies.back().health = 108;
+        game.enemies.back().direction = unit(game.player - game.enemies.back().p);
+        game.enemies.back().charge = game.enemies.back().direction;
+        game.enemies.back().windup = 0.46f;
+        for (int i = 0; i < 6; ++i) {
+            fire(game, {450.0f - i * 16, 241.0f + i * 18}, 2.6f, 132);
+        }
+        game.pulse_origin = game.player;
+        game.pulse_effect = 0.28f;
+        game.pulse_cooldown = 2.8f;
+    }
+    for (int i = 0; i < 27; ++i) {
+        const Vec p = center + dir(i * tau / 27) * (99.0f + i % 4 * 23);
+        const EnemyType type = i % 8 == 0 ? EnemyType::Sentry :
+            i % 3 == 0 ? EnemyType::Ram : EnemyType::Drone;
+        spawn(game, type, p, 0);
+        game.enemies.back().direction = unit(center - p);
+    }
+    for (int i = 0; i < 16; ++i) {
+        game.salvage.push_back({center + dir(i * tau / 16) * (70.0f + (i % 5) * 19), 1 + i % 3});
+    }
+    if (state == "pause") {
+        game.screen = GameScreen::Pause;
+    } else if (state == "upgrade") {
+        game.credit = next_level(game);
+        offer_upgrades(game);
+    } else if (state == "over" || state == "win") {
+        Events events{};
+        if (state == "win") {
+            game.score += 1000;
+            ++game.kills;
+            std::erase_if(game.enemies, [](const Enemy &enemy) { return enemy.type == EnemyType::Boss; });
+            burst(game, {431, 173}, 46, false);
+        } else {
+            game.hull = 0;
+        }
+        finish(game, state == "win", events);
+    }
+    return true;
+}
+
+} // namespace scrap
