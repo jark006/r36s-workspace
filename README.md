@@ -5,7 +5,7 @@
 | 目录 | 内容 |
 | --- | --- |
 | [apps/](apps/) | 实用工具与通用应用，包括[按键检测](apps/button-check/) |
-| [games/](games/) | [水晶猎手](games/crystal-run/)、[星舰突击](games/star-rift/)、[深海打捞](games/deep-salvage/)、[废铁磁暴](games/scrap-storm/)和 Vulkan 3D 演示游戏 [月面中继站](games/lunar-relay/) |
+| [games/](games/) | [水晶猎手](games/crystal-run/)、[星舰突击](games/star-rift/)、[深海打捞](games/deep-salvage/)、[废铁磁暴](games/scrap-storm/)、[山间邮局](games/mountain-post/)和 Vulkan 3D 演示游戏 [月面中继站](games/lunar-relay/) |
 | [runtime/](runtime/) | 输入、图形、字体、音频、时钟、调试参数和存档 |
 | [diagnostics/](diagnostics/) | [GLES 场景、字体与性能](diagnostics/gles/)、[Vulkan](diagnostics/vulkan/)、[音频](diagnostics/audio/)和[多媒体](diagnostics/media/)诊断 |
 | [platform/r36s/](platform/r36s/) | AArch64 工具链配置、目标 SDL2 链接文件和启动器模板 |
