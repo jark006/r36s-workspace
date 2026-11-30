@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Build, verify and package the R36S workspace."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+from device import digest, smoke
+
+ROOT = Path(__file__).resolve().parents[1]
+PROFILES = ("host", "asan", "r36s")
+ARM = "arm-gnu-toolchain-14.3.rel1-x86_64-aarch64-none-linux-gnu"
+ARM_SHA256 = "ddeaff1ea60d4135acba271b0143d9f5add02b68ab9e9be39672d1965c12e82f"
+ARM_URL = "https://developer.arm.com/-/media/Files/downloads/gnu/14.3.rel1/binrel/" + ARM + ".tar.xz"
+
+
+def run(*command, **kwargs):
+    return subprocess.run(command, cwd=ROOT, check=True, **kwargs)
+
+
+def configure(profile):
+    run("cmake", "--preset", profile)
+    manifest = ROOT / "build" / profile / "CMakeFiles/r36s-programs.tsv"
+    return {
+        name: {"name": name, "mode": mode, "title": title, "ports": ports == "TRUE"}
+        for name, mode, title, ports in (line.split("\t") for line in manifest.read_text().splitlines())
+    }
+
+
+def selected(programs, names):
+    result = []
+    for name in names:
+        name = name if name.startswith("r36s-") else "r36s-" + name
+        if name not in programs:
+            raise ValueError(f"unknown program: {name}. Run tools/r36s list.")
+        result.append(name)
+    return result
+
+
+def build(profile, names=()):
+    command = ["cmake", "--build", "--preset", profile]
+    if names:
+        command.extend(["--target", *names])
+    run(*command)
+
+
+def stage(profile, name, directory):
+    run("cmake", "--install", ROOT / "build" / profile, "--component", name,
+        "--prefix", directory)
+    return directory / name
+
+
+def check_elf(binary):
+    info = run("readelf", "-h", "-l", "-d", binary, text=True,
+               env={**os.environ, "LC_ALL": "C"}, stdout=subprocess.PIPE).stdout
+    if not re.search(r"Class:\s+ELF64", info) or not re.search(r"Machine:\s+AArch64", info):
+        raise ValueError(f"expected AArch64 ELF64: {binary}")
+    if "Requesting program interpreter: /lib/ld-linux-aarch64.so.1" not in info:
+        raise ValueError(f"unexpected ELF interpreter: {binary}")
+    dependencies = set(re.findall(r"\(NEEDED\).*?\[(.+?)\]", info))
+    allowed = {"libSDL2-2.0.so.0", "libm.so.6", "libc.so.6", "libstdc++.so.6", "libgcc_s.so.1", "libgomp.so.1"}
+    if "libSDL2-2.0.so.0" not in dependencies or dependencies - allowed:
+        raise ValueError(f"unexpected dependencies: {binary} {sorted(dependencies)}")
+    if re.search(r"\((?:RPATH|RUNPATH)\)", info):
+        raise ValueError(f"unexpected RPATH/RUNPATH: {binary}")
+
+
+def bootstrap():
+    toolchains = ROOT / "toolchains"
+    toolchains.mkdir(exist_ok=True)
+    compiler = toolchains / ARM / "bin/aarch64-none-linux-gnu-g++"
+    if not compiler.is_file():
+        if platform.machine() != "x86_64":
+            raise ValueError("automatic Arm GNU toolchain download requires an x86_64 host")
+        with tempfile.TemporaryDirectory(dir=toolchains) as directory:
+            work = Path(directory)
+            archive = work / "arm.tar.xz"
+            run("curl", "-fL", "--retry", "3", "-o", archive, ARM_URL)
+            if digest(archive) != ARM_SHA256:
+                raise ValueError("Arm GNU toolchain SHA-256 mismatch")
+            run("tar", "-xJf", archive, "-C", work)
+            (work / ARM).rename(toolchains / ARM)
+    run(compiler, "--version")
+
+
+def check(profile, render):
+    programs = configure(profile)
+    build(profile)
+    if profile == "r36s":
+        with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
+            for name in programs:
+                staged = stage(profile, name, Path(directory))
+                check_elf(staged / name)
+    else:
+        run("ctest", "--preset", profile)
+        if profile == "host":
+            run(sys.executable, "-m", "unittest", "discover", "-s", "tools/tests")
+        if render:
+            for program in programs.values():
+                host_smoke(profile, program, 30, None, False)
+
+
+def host_smoke(profile, program, frames, state, audio):
+    name = program["name"]
+    basename = f"{name}-{state}" if state else name
+    suffix = ".wav" if program["mode"] == "audio" else ".bmp"
+    binary = ROOT / "build" / profile / "bin" / name / name
+    capture = ROOT / "build" / profile / "captures" / (basename + suffix)
+    smoke(binary, program, capture, host=True, frames=frames, state=state, audio=audio)
+    if name == "r36s-gles-test":
+        smoke(binary, program, capture.with_name(name + "-text.bmp"), host=True,
+              frames=frames, arguments=("--probe", "text"))
+
+
+def package(names):
+    programs = configure("r36s")
+    names = selected(programs, names) if names else list(programs)
+    build("r36s", names)
+    output = ROOT / "build/packages"
+    output.mkdir(exist_ok=True)
+    for name in names:
+        with tempfile.TemporaryDirectory(dir=output) as directory:
+            work = Path(directory)
+            bundle = work / name
+            payload = stage("r36s", name, work / "stage")
+            check_elf(payload / name)
+            bundle.mkdir()
+            payload.rename(bundle / "payload")
+            shutil.copy2(ROOT / "tools/device.py", bundle / "device.py")
+            manifest = dict(programs[name], format=1, files={
+                path.name: digest(path) for path in sorted((bundle / "payload").iterdir())
+            })
+            (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+            archive = work / (name + ".tar.gz")
+            with tarfile.open(archive, "w:gz") as tar:
+                tar.add(bundle, arcname=name)
+            destination = output / archive.name
+            archive.replace(destination)
+            print(destination, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("bootstrap", help="install the pinned Arm GNU toolchain")
+    commands.add_parser("list", help="list workspace programs")
+    builder = commands.add_parser("build", help="configure and build all or selected programs")
+    builder.add_argument("profile", choices=PROFILES)
+    builder.add_argument("program", nargs="*")
+    checker = commands.add_parser("check", help="build and validate a profile")
+    checker.add_argument("profile", choices=(*PROFILES, "all"), nargs="?", default="all")
+    checker.add_argument("--render", action="store_true", help="also run host rendering and dummy audio")
+    runner = commands.add_parser("smoke", help="run a bounded desktop check and save a capture")
+    runner.add_argument("program")
+    runner.add_argument("--frames", type=int, default=30)
+    runner.add_argument("--state", help="game-specific debug scene (see the game's README)")
+    runner.add_argument("--audio", action="store_true")
+    packaging = commands.add_parser("package", help="build AArch64 archives for the device")
+    packaging.add_argument("program", nargs="*")
+    args = parser.parse_args()
+    try:
+        if args.action == "bootstrap":
+            bootstrap()
+        elif args.action == "list":
+            for program in configure("host").values():
+                print(program["name"], program["title"])
+        elif args.action == "build":
+            programs = configure(args.profile)
+            build(args.profile, selected(programs, args.program))
+        elif args.action == "check":
+            for profile in PROFILES if args.profile == "all" else (args.profile,):
+                check(profile, args.render)
+        elif args.action == "smoke":
+            programs = configure("host")
+            name, = selected(programs, [args.program])
+            if not 1 <= args.frames <= 1200:
+                raise ValueError("--frames must be in [1, 1200]")
+            build("host", [name])
+            host_smoke("host", programs[name], args.frames, args.state, args.audio)
+        else:
+            package(args.program)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

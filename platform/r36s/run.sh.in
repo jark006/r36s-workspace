@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+program_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+cd "$program_dir"
+case ${1:-} in
+    --self-test|--help|-h) ;;
+    *)
+        export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-KMSDRM}"
+        export SDL_VIDEO_EGL_DRIVER="${SDL_VIDEO_EGL_DRIVER:-libEGL.so}"
+        ;;
+esac
+exec "./@R36S_PROGRAM@" "$@"

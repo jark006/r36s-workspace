@@ -1,0 +1,182 @@
+diff --git a/src/gallium/auxiliary/rtasm/rtasm_execmem.c b/src/gallium/auxiliary/rtasm/rtasm_execmem.c
+index 82c4d2f..79e4d1c 100644
+--- a/src/gallium/auxiliary/rtasm/rtasm_execmem.c
++++ b/src/gallium/auxiliary/rtasm/rtasm_execmem.c
+@@ -66,18 +66,36 @@ static simple_mtx_t exec_mutex = SIMPLE_MTX_INITIALIZER;
+ static struct mem_block *exec_heap = NULL;
+ static unsigned char *exec_mem = NULL;
++static unsigned exec_allocations;
+
+
+-static int
++static bool
+ init_heap(void)
+ {
+-   if (!exec_heap)
+-      exec_heap = u_mmInit( 0, EXEC_HEAP_SIZE );
++   if (exec_heap)
++      return true;
+
+-   if (!exec_mem)
+-      exec_mem = (unsigned char *) mmap(NULL, EXEC_HEAP_SIZE,
+-         PROT_EXEC | PROT_READ | PROT_WRITE,
+-         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++   exec_heap = u_mmInit(0, EXEC_HEAP_SIZE);
++   if (!exec_heap)
++      return false;
++
++   exec_mem = mmap(NULL, EXEC_HEAP_SIZE, PROT_EXEC | PROT_READ | PROT_WRITE,
++                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++   if (exec_mem == MAP_FAILED) {
++      u_mmDestroy(exec_heap);
++      exec_heap = NULL;
++      exec_mem = NULL;
++      return false;
++   }
++   return true;
++}
+
+-   return (exec_mem != MAP_FAILED);
++static void
++destroy_heap(void)
++{
++   /* Generated functions may share the arena. Release it after the last one. */
++   munmap(exec_mem, EXEC_HEAP_SIZE);
++   u_mmDestroy(exec_heap);
++   exec_mem = NULL;
++   exec_heap = NULL;
+ }
+
+@@ -86,7 +104,9 @@ void *
+ rtasm_exec_malloc(size_t size)
+ {
+-   struct mem_block *block = NULL;
+    void *addr = NULL;
+
++   if (!size || size > EXEC_HEAP_SIZE)
++      return NULL;
++
+    simple_mtx_lock(&exec_mutex);
+
+@@ -94,13 +114,14 @@ rtasm_exec_malloc(size_t size)
+       goto bail;
+
+-   if (exec_heap) {
+-      size = (size + 31) & ~31;  /* next multiple of 32 bytes */
+-      block = u_mmAllocMem( exec_heap, size, 5, 0 ); /* 5 -> 32-byte alignment */
+-   }
+-
+-   if (block)
++   size = (size + 31) & ~31;
++   struct mem_block *block = u_mmAllocMem(exec_heap, size, 5, 0);
++   if (block) {
+       addr = exec_mem + block->ofs;
+-   else
++      exec_allocations++;
++   } else {
+       debug_printf("rtasm_exec_malloc failed\n");
++      if (!exec_allocations)
++         destroy_heap();
++   }
+
+ bail:
+@@ -116,9 +137,9 @@ rtasm_exec_free(void *addr)
+    simple_mtx_lock(&exec_mutex);
+
+-   if (exec_heap) {
++   if (addr && exec_heap) {
+       struct mem_block *block = u_mmFindBlock(exec_heap, (unsigned char *)addr - exec_mem);
+
+-      if (block)
+-         u_mmFreeMem(block);
++      if (block && u_mmFreeMem(block) == 0 && --exec_allocations == 0)
++         destroy_heap();
+    }
+
+diff --git a/src/util/thread_sched.c b/src/util/thread_sched.c
+index 9aa8713..83da805 100644
+--- a/src/util/thread_sched.c
++++ b/src/util/thread_sched.c
+@@ -84,6 +84,7 @@ util_thread_sched_apply_policy(thrd_t thread, enum util_thread_name name,
+       *sched_state = L3_cache;
+
+-   return util_set_thread_affinity(thread, caps->L3_affinity_mask[L3_cache],
+-                                   NULL, caps->num_cpu_mask_bits);
++   util_affinity_mask mask;
++   util_get_l3_affinity_mask(caps, L3_cache, mask);
++   return util_set_thread_affinity(thread, mask, NULL, caps->num_cpu_mask_bits);
+ #else
+    return false;
+diff --git a/src/util/u_cpu_detect.c b/src/util/u_cpu_detect.c
+index 2640e11..cceeedb 100644
+--- a/src/util/u_cpu_detect.c
++++ b/src/util/u_cpu_detect.c
+@@ -568,5 +568,4 @@ get_cpu_topology(bool zen)
+       uint32_t L3_found[UTIL_MAX_CPUS] = {0};
+       uint32_t num_L3_caches = 0;
+-      util_affinity_mask *L3_affinity_masks = NULL;
+
+       /* Query APIC IDs from each CPU core.
+@@ -636,11 +635,6 @@ get_cpu_topology(bool zen)
+                idx = num_L3_caches;
+                L3_found[num_L3_caches++] = l3_id;
+-               L3_affinity_masks = realloc(L3_affinity_masks, sizeof(util_affinity_mask) * num_L3_caches);
+-               if (!L3_affinity_masks)
+-                  return;
+-               memset(&L3_affinity_masks[num_L3_caches - 1], 0, sizeof(util_affinity_mask));
+             }
+             util_cpu_caps.cpu_to_L3[i] = idx;
+-            L3_affinity_masks[idx][i / 32] |= cpu_bit;
+
+          }
+@@ -649,5 +643,4 @@ get_cpu_topology(bool zen)
+
+       util_cpu_caps.num_L3_caches = num_L3_caches;
+-      util_cpu_caps.L3_affinity_mask = L3_affinity_masks;
+
+       if (saved) {
+@@ -655,7 +648,9 @@ get_cpu_topology(bool zen)
+             fprintf(stderr, "CPU <-> L3 cache mapping:\n");
+             for (unsigned i = 0; i < util_cpu_caps.num_L3_caches; i++) {
++               util_affinity_mask mask;
++               util_get_l3_affinity_mask(&util_cpu_caps, i, mask);
+                fprintf(stderr, "  - L3 %u mask = ", i);
+                for (int j = util_cpu_caps.max_cpus - 1; j >= 0; j -= 32)
+-                  fprintf(stderr, "%08x ", util_cpu_caps.L3_affinity_mask[i][j / 32]);
++                  fprintf(stderr, "%08x ", mask[j / 32]);
+                fprintf(stderr, "\n");
+             }
+diff --git a/src/util/u_cpu_detect.h b/src/util/u_cpu_detect.h
+index 29725af..0b3985b 100644
+--- a/src/util/u_cpu_detect.h
++++ b/src/util/u_cpu_detect.h
+@@ -37,4 +37,5 @@
+
+ #include <stdbool.h>
++#include <string.h>
+
+ #include "util/macros.h"
+@@ -119,6 +120,4 @@ struct util_cpu_caps_t {
+    uint16_t cpu_to_L3[UTIL_MAX_CPUS];
+
+-   /* Affinity masks for each L3 cache. */
+-   util_affinity_mask *L3_affinity_mask;
+    /**
+     * number of "big" CPUs in big.LITTLE configuration
+@@ -145,4 +144,16 @@ struct _util_cpu_caps_state_t {
+ #define U_CPU_INVALID_L3 0xffff
+
++static inline void
++util_get_l3_affinity_mask(const struct util_cpu_caps_t *caps, unsigned l3,
++                         util_affinity_mask mask)
++{
++   const int cpu_count = MIN2(caps->max_cpus, UTIL_MAX_CPUS);
++   memset(mask, 0, sizeof(util_affinity_mask));
++   for (int cpu = 0; cpu < cpu_count; ++cpu) {
++      if (caps->cpu_to_L3[cpu] == l3)
++         mask[cpu / 32] |= 1u << (cpu % 32);
++   }
++}
++
+ static inline const struct util_cpu_caps_t *
+ util_get_cpu_caps(void)

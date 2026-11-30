@@ -1,0 +1,33 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "host",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/host",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "asan",
+      "inherits": "host",
+      "binaryDir": "${sourceDir}/build/asan",
+      "cacheVariables": { "R36S_SANITIZE": "ON" }
+    },
+    {
+      "name": "r36s",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/r36s",
+      "toolchainFile": "${sourceDir}/platform/r36s/aarch64.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BUILD_TESTING": "OFF" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "host", "configurePreset": "host" },
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "r36s", "configurePreset": "r36s" }
+  ],
+  "testPresets": [
+    { "name": "host", "configurePreset": "host", "output": { "outputOnFailure": true } },
+    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } }
+  ]
+}

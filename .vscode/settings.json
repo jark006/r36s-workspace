@@ -1,0 +1,8 @@
+{
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": true,
+  "search.exclude": {
+    "**/build/**": true,
+    "**/toolchains/**": true
+  }
+}

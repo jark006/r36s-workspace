@@ -1,0 +1,38 @@
+{
+  "version": 4,
+  "configurations": [
+    {
+      "name": "WSL Host",
+      "compilerPath": "/usr/bin/g++",
+      "compileCommands": "${workspaceFolder}/build/host/compile_commands.json",
+      "intelliSenseMode": "linux-gcc-x64",
+      "cStandard": "gnu17",
+      "cppStandard": "gnu++23",
+      "includePath": [
+        "${workspaceFolder}/runtime/include",
+        "${workspaceFolder}/runtime/src",
+        "/usr/include/SDL2"
+      ],
+      "defines": [
+        "_POSIX_C_SOURCE=200809L"
+      ]
+    },
+    {
+      "name": "R36S AArch64",
+      "compilerPath": "${workspaceFolder}/toolchains/arm-gnu-toolchain-14.3.rel1-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-g++",
+      "compileCommands": "${workspaceFolder}/build/r36s/compile_commands.json",
+      "intelliSenseMode": "linux-gcc-arm64",
+      "cStandard": "gnu17",
+      "cppStandard": "gnu++23",
+      "includePath": [
+        "${workspaceFolder}/runtime/include",
+        "${workspaceFolder}/runtime/src",
+        "${workspaceFolder}/platform/r36s/sdl2/include/SDL2"
+      ],
+      "defines": [
+        "_POSIX_C_SOURCE=200809L",
+        "R36S_TARGET=1"
+      ]
+    }
+  ]
+}
