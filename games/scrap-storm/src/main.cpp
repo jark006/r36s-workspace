@@ -34,6 +34,15 @@ public:
             audio_.play_tone(540, 0.19f, 0.19f);
             audio_.play_tone(810, 0.27f, 0.18f);
         }
+        if (events.supplied) {
+            audio_.play_tone(690, 0.13f, 0.16f);
+            audio_.play_tone(1020, 0.22f, 0.16f);
+        }
+        if (events.blocked && barrier_after_ <= 0) {
+            audio_.play_tone(320, 0.09f, 0.14f);
+            barrier_after_ = 0.24f;
+        }
+        barrier_after_ = std::max(0.0f, barrier_after_ - delta);
         if (events.hit) {
             audio_.play_tone(113, 0.22f, 0.24f);
             audio_.play_noise(0.13f, 0.20f);
@@ -42,9 +51,9 @@ public:
             audio_.play_tone(70, 0.66f, 0.28f);
             audio_.play_tone(105, 0.52f, 0.17f);
         }
-        if (events.ended) {
-            audio_.play_tone(game.won ? 390.0f : 123.0f, 0.64f, 0.23f);
-            audio_.play_tone(game.won ? 585.0f : 155.0f, 0.49f, 0.19f);
+        if (events.advanced || events.ended) {
+            audio_.play_tone(events.advanced ? 390.0f : 123.0f, 0.64f, 0.23f);
+            audio_.play_tone(events.advanced ? 585.0f : 155.0f, 0.49f, 0.19f);
         }
     }
 
@@ -52,12 +61,13 @@ private:
     r36s::Audio &audio_;
     float metal_after_{};
     float collect_after_{};
+    float barrier_after_{};
 };
 
 void usage(const char *program)
 {
     std::printf("usage: %s [--self-test | --help]\n"
-                "  R36S_DEBUG_STATE=title|help|play|pause|upgrade|boss|over|win\n"
+                "  R36S_DEBUG_STATE=title|help|play|pause|upgrade|boss|over|round|supply|edge|last-blade\n"
                 "  R36S_AUTOPLAY=1  R36S_FRAMES=N  R36S_FIXED_DELTA_MS=N\n"
                 "  R36S_SCREENSHOT=frame.bmp  R36S_AUDIO=0\n", program);
 }
@@ -114,7 +124,7 @@ int main(int argc, char **argv)
         if (audio_open) {
             effects.update(events, game, delta);
         }
-        if (events.ended && options.persist_saves && game.best > saved_best) {
+        if ((events.advanced || events.ended) && options.persist_saves && game.best > saved_best) {
             if (r36s::save_high_score(score_path, signature, game.best)) {
                 saved_best = game.best;
             } else {
@@ -125,10 +135,13 @@ int main(int argc, char **argv)
         return game.quit;
     });
     if (options.frames > 0 || options.autoplay) {
-        std::printf("scrap-storm frames=%d time=%.2f wave=%d kills=%d scrap=%d level=%d "
-                    "score=%d hull=%d won=%d audio=%d music=%d\n", result.frames, game.elapsed,
-                    game.wave, game.kills, game.scrap, game.level, game.score, game.hull,
-                    game.won, audio_open, music_playing);
+        std::printf("scrap-storm frames=%d round=%u time=%.2f wave=%d kills=%d scrap=%d level=%d "
+                    "score=%d chassis=%.2f weapon=%.2f equipment=%.2f over=%d audio=%d music=%d\n",
+                    result.frames, game.round, game.elapsed, game.wave, game.kills, game.scrap,
+                    game.level, game.score, game.condition[scrap::index(scrap::Part::Chassis)],
+                    game.condition[scrap::index(scrap::Part::Weapon)],
+                    game.condition[scrap::index(scrap::Part::Equipment)],
+                    game.screen == r36s::GameScreen::Over, audio_open, music_playing);
     }
     return result.screenshot_ok ? 0 : 1;
 }

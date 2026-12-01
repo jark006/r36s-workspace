@@ -3,7 +3,10 @@
 
 #include "r36s_menu.hpp"
 
+#include <array>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace scrap {
@@ -11,9 +14,11 @@ namespace scrap {
 inline constexpr int width = 640;
 inline constexpr int height = 480;
 inline constexpr float left = 25;
-inline constexpr float right = 615;
 inline constexpr float top = 77;
-inline constexpr float bottom = 421;
+inline constexpr float view_width = 590;
+inline constexpr float view_height = 344;
+inline constexpr float right = left + 2 * view_width;
+inline constexpr float bottom = top + 2 * view_height;
 inline constexpr float player_radius = 12;
 inline constexpr int boss_time = 210;
 inline constexpr int boss_health = 170;
@@ -34,10 +39,19 @@ struct Vec {
     Vec operator*(float k) const { return {x * k, y * k}; }
 };
 
-inline constexpr Vec center{320, 249};
+inline constexpr Vec center{(left + right) / 2, (top + bottom) / 2};
 
 enum class EnemyType { Drone, Ram, Sentry, Boss };
 enum class Upgrade { Edge, Rotor, Magnet, Capacitor, Amplifier, Treads, Hull, Repair };
+enum class Part { Chassis, Weapon, Equipment };
+enum class Supply { Cannon, Shield, Ally };
+enum class Raid { Mixed, Rush, Barrage };
+enum class Paint { Factory, Foundry, Salvaged, Patrol };
+
+inline constexpr std::array part_names{"机体", "武器", "装备"};
+inline constexpr std::array supply_names{"电弧炮", "防护罩", "帮手机"};
+inline constexpr std::array supply_duration{12.0f, 7.0f, 18.0f};
+inline constexpr std::array base_condition{6.0f, 3.0f, 3.0f};
 
 struct UpgradeInfo {
     std::string_view name;
@@ -52,8 +66,8 @@ inline constexpr std::array upgrades{
     UpgradeInfo{"快充电容", "磁暴充能时间缩短 0.7 秒", 4},
     UpgradeInfo{"增压线圈", "磁暴范围 +16，伤害 +2", 3},
     UpgradeInfo{"轻型履带", "移速 +14", 3},
-    UpgradeInfo{"加厚底盘", "耐久上限 +1，修复 2 点", 3},
-    UpgradeInfo{"应急维修", "修复 3 点耐久", 0},
+    UpgradeInfo{"加厚底盘", "机体上限 +1，修复 2 级", 3},
+    UpgradeInfo{"应急维修", "三个部件各修复 2 级", 0},
 };
 
 struct EnemySpec {
@@ -75,7 +89,8 @@ struct Enemy {
     Vec p{};
     Vec direction{0, 1};
     Vec charge{};
-    int health{};
+    float health{};
+    float max_health{};
     float entry{0.55f};
     float action{};
     float windup{};
@@ -84,15 +99,16 @@ struct Enemy {
     float orbit_guard{};
     bool alternate{};
 };
-struct Bolt { Vec p, velocity; };
+struct Bolt { Vec p, velocity; float life{2.8f}; };
 struct Salvage { Vec p; int value; };
 struct Spark { Vec p, velocity; float life; bool blue; };
+struct SupplyDrop { Vec p; Supply type; float life; };
+struct Boost { float life{}, fire_in{}, trace{}; Vec from{}, to{}; };
 
 struct Game {
     r36s::GameScreen screen{r36s::GameScreen::Title};
     r36s::GameMenu menu;
     bool quit{};
-    bool won{};
     bool choosing{};
     bool selection_ready{};
     bool confirm_ready{};
@@ -103,8 +119,9 @@ struct Game {
     int best{};
     int score{};
     int kills{};
-    int hull{6};
-    int max_hull{6};
+    unsigned round{1};
+    Paint paint{Paint::Factory};
+    Raid raid{Raid::Mixed};
     int scrap{};
     int credit{};
     int level{1};
@@ -118,12 +135,19 @@ struct Game {
     float carry{};
     float angle{};
     float spawn_in{0.55f};
+    float supply_in{19.0f};
     float invulnerable{};
     float pulse_cooldown{};
     float pulse_effect{};
     float notice{};
+    float round_notice{};
     float shake{};
     float demo_time{};
+    float damage_notice{};
+    Part damaged_part{Part::Chassis};
+    std::array<float, part_names.size()> condition = base_condition;
+    std::array<Boost, supply_names.size()> boosts{};
+    std::optional<SupplyDrop> supply;
     std::array<int, upgrades.size()> ranks{};
     std::array<Upgrade, 3> choices{};
     int choice_count{};
@@ -142,6 +166,9 @@ struct Events {
     bool hit{};
     bool upgrade{};
     bool boss{};
+    bool advanced{};
+    bool supplied{};
+    bool blocked{};
     bool ended{};
 };
 
@@ -150,15 +177,40 @@ template<typename Enum> constexpr std::size_t index(Enum value)
     return static_cast<std::size_t>(value);
 }
 
+inline float condition_limit(const Game &game, Part part)
+{
+    return base_condition[index(part)] + (part == Part::Chassis ? game.ranks[index(Upgrade::Hull)] : 0);
+}
+
+inline float condition_ratio(const Game &game, Part part)
+{
+    return game.condition[index(part)] / condition_limit(game, part);
+}
+
+inline bool full_weapon_available(const Game &game) { return game.condition[index(Part::Weapon)] > 1; }
+
 inline int next_level(const Game &game) { return 6 + game.level * 4; }
 inline float pulse_radius(const Game &game) { return 84.0f + game.ranks[index(Upgrade::Amplifier)] * 16.0f; }
-inline float pulse_period(const Game &game) { return 5.5f - game.ranks[index(Upgrade::Capacitor)] * 0.7f; }
-inline float magnet_radius(const Game &game) { return 37.0f + game.ranks[index(Upgrade::Magnet)] * 24.0f; }
+inline float pulse_period(const Game &game)
+{
+    return 5.5f - game.ranks[index(Upgrade::Capacitor)] * 0.7f +
+        1.8f * (1 - condition_ratio(game, Part::Equipment));
+}
+inline float magnet_radius(const Game &game)
+{
+    if (game.condition[index(Part::Equipment)] <= 0) {
+        return 15;
+    }
+    return (37.0f + game.ranks[index(Upgrade::Magnet)] * 24.0f) *
+        (0.65f + 0.35f * condition_ratio(game, Part::Equipment));
+}
 
 int blade_count(const Game &game);
 Vec blade_offset(int blade, float angle);
 float length_sq(Vec v);
-void start_round(Game &game, std::uint32_t seed);
+Vec camera_origin(Vec player);
+Vec ally_position(const Game &game);
+void start_run(Game &game, std::uint32_t seed);
 Events update(Game &game, const r36s::Input &input, float delta, bool autoplay);
 bool debug_state(Game &game, std::string_view state);
 int self_test();
