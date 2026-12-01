@@ -8,6 +8,6 @@
 - `GoNotoKurrent-OFL.txt`：完整 SIL OFL 1.1 文本，取自 Noto 上游 `https://raw.githubusercontent.com/notofonts/noto-fonts/main/LICENSE`。
 - `GoNotoKurrent-NOTICE.txt`：本文件的版权、版本、来源及校验记录，随字体分发。
 
-UI 渲染沿用现有 GLES 字形图集，`runtime/tools/gen_font.py` 默认用本字体生成中文、英文、数字和标点。运行时读取对应的 R36F 图集，无需 SDL_ttf，也无需设备安装系统字体。
+GLES 游戏、月面中继站的 SDL HUD 和文字诊断在运行时读取随包 TTF，用 stb_truetype 按显示字号栅格化字形，结果仅缓存在内存中。设备无需安装系统字体或 SDL_ttf。
 
-`r36s_program` 为 `games/` 下的程序自动携带完整 TTF、许可及版权记录。未提供专用 `*font.bin` 图集时，自动附带 `runtime/assets/ui/font.bin`，供 `r36s::Gfx::init(..., nullptr)` 默认加载。专用图集也须由本字体生成，具体中文文案由游戏维护。
+`r36s_program` 为游戏和 GLES 诊断自动附带完整 TTF、许可及版权记录。

@@ -1,5 +1,7 @@
 add_library(r36s-font STATIC src/font.cpp)
 target_include_directories(r36s-font PUBLIC src)
+target_include_directories(r36s-font SYSTEM PRIVATE ../third_party/vendor/stb)
+target_link_libraries(r36s-font PRIVATE SDL2::SDL2 m)
 r36s_compile(r36s-font)
 
 add_library(r36s-runtime STATIC
@@ -18,9 +20,6 @@ add_library(r36s-runtime STATIC
 r36s_compile(r36s-runtime)
 target_include_directories(r36s-runtime PUBLIC include)
 target_link_libraries(r36s-runtime PUBLIC SDL2::SDL2 m PRIVATE r36s-font)
-set(R36S_FONT "${CMAKE_CURRENT_SOURCE_DIR}/assets/font.bin" PARENT_SCOPE)
-set(R36S_MENU_FONT "${CMAKE_CURRENT_SOURCE_DIR}/assets/menus/font.bin" PARENT_SCOPE)
-set(R36S_UI_FONT "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/font.bin" PARENT_SCOPE)
 set(R36S_UI_FONT_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/GoNotoKurrent-Regular.ttf" PARENT_SCOPE)
 set(R36S_UI_FONT_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/GoNotoKurrent-OFL.txt" PARENT_SCOPE)
 set(R36S_UI_FONT_NOTICE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/GoNotoKurrent-NOTICE.txt" PARENT_SCOPE)

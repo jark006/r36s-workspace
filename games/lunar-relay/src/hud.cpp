@@ -3,7 +3,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <string>
 
 namespace lunar {
 
@@ -14,23 +13,17 @@ constexpr SDL_Color muted{169, 174, 198, 255};
 constexpr SDL_Color panel{17, 18, 32, 239};
 constexpr SDL_Color border{54, 57, 76, 255};
 constexpr SDL_Color track{59, 61, 80, 255};
+constexpr float base_font_size = 18;
 
 bool Hud::open()
 {
-    const std::unique_ptr<char, decltype(&SDL_free)> base{SDL_GetBasePath(), SDL_free};
-    size_t size = 0;
-    const std::unique_ptr<Uint8, decltype(&SDL_free)> file{base ?
-        static_cast<Uint8 *>(SDL_LoadFile((std::string{base.get()} + "relay-font.bin").c_str(), &size)) :
-        nullptr, SDL_free};
-    if (!file || !(font_ = r36s::Font::parse({file.get(), size}))) {
-        SDL_SetError("cannot load relay-font.bin");
+    if (!font_.open()) {
         return false;
     }
 
     atlas_.reset(SDL_CreateTexture(&renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
-                                   font_->atlas_width(), font_->atlas_height()));
+                                   r36s::Font::atlas_size, r36s::Font::atlas_size));
     return atlas_ &&
-        SDL_UpdateTexture(atlas_.get(), nullptr, font_->pixels().data(), font_->atlas_width() * 4) == 0 &&
         SDL_SetTextureBlendMode(atlas_.get(), SDL_BLENDMODE_BLEND) == 0 &&
         SDL_RenderSetLogicalSize(&renderer_, screen_width, screen_height) == 0 &&
         SDL_SetRenderDrawBlendMode(&renderer_, SDL_BLENDMODE_BLEND) == 0;
@@ -46,26 +39,21 @@ void Hud::rectangle(int x, int y, int width, int height, SDL_Color color) const
 void Hud::text(int x, int y, std::string_view label, SDL_Color color, float scale) const
 {
     SDL_SetTextureColorMod(atlas_.get(), color.r, color.g, color.b);
-    const float baseline = static_cast<float>(y) + font_->baseline() * scale;
-    float pen = static_cast<float>(x);
-    while (!label.empty()) {
-        const auto *glyph = font_->find(r36s::next_codepoint(label));
-        if (!glyph) {
-            continue;
-        }
-        if (glyph->w != 0 && glyph->h != 0) {
-            const SDL_Rect source{glyph->x, glyph->y, glyph->w, glyph->h};
-            const SDL_FRect dest{pen + glyph->bearing_x * scale, baseline + glyph->bearing_y * scale,
-                                 glyph->w * scale, glyph->h * scale};
+    font_.draw(label, r36s::Font::pixel_size(scale, base_font_size), x, y,
+        [&](const r36s::FontGlyph &glyph, std::span<const std::uint8_t> rgba, bool) {
+            const SDL_Rect bounds{glyph.x, glyph.y, glyph.w, glyph.h};
+            SDL_UpdateTexture(atlas_.get(), &bounds, rgba.data(), glyph.w * 4);
+        },
+        [&](const r36s::FontGlyph &glyph, float left, float top) {
+            const SDL_Rect source{glyph.x, glyph.y, glyph.w, glyph.h};
+            const SDL_FRect dest{left, top, static_cast<float>(glyph.w), static_cast<float>(glyph.h)};
             SDL_RenderCopyF(&renderer_, atlas_.get(), &source, &dest);
-        }
-        pen += glyph->advance * scale;
-    }
+        });
 }
 
 void Hud::centered(int y, std::string_view label, SDL_Color color, float scale) const
 {
-    const int x = (screen_width - static_cast<int>(font_->text_width(label, scale))) / 2;
+    const int x = (screen_width - font_.text_width(label, r36s::Font::pixel_size(scale, base_font_size))) / 2;
     text(x, y, label, color, scale);
 }
 
@@ -199,7 +187,7 @@ void Hud::draw(const Game &game, double fps) const
     if (fps > 0) {
         std::snprintf(rate, sizeof(rate), "%.0f FPS", fps);
     }
-    const int x = 568 - static_cast<int>(font_->text_width(rate, 1)) / 2;
+    const int x = 568 - font_.text_width(rate, r36s::Font::pixel_size(1, base_font_size)) / 2;
     text(x, 18, rate, cyan_ui);
 }
 

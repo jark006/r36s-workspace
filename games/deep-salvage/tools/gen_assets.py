@@ -1,19 +1,11 @@
 #!/usr/bin/env python3
-"""Generate original ambient music and a game-specific Chinese glyph atlas.
-
-Music is pure synthesis, without samples. Font generation uses the workspace
-generator (Pillow) with the shared Go Noto Kurrent font; see assets/LICENSE.md.
-Run using a uv venv with Pillow installed. No Python dependency is needed to play.
-"""
+"""Generate original ambient music by synthesis."""
 import math
 from pathlib import Path
 import struct
-import subprocess
-import sys
 import wave
 
 MODULE = Path(__file__).resolve().parents[1]
-ROOT = MODULE.parents[1]
 RATE = 22050
 SECONDS = 24
 
@@ -44,11 +36,6 @@ def music():
 
 def main():
     (MODULE / "assets").mkdir(exist_ok=True)
-    chars = sorted({char for file in (MODULE / "src").glob("*.*")
-                    for char in file.read_text(encoding="utf-8") if ord(char) >= 128})
-    subprocess.run([sys.executable, str(ROOT / "runtime/tools/gen_font.py"),
-                    "--out", str(MODULE / "assets/deep-font.bin"),
-                    "--cjk-chars", "".join(chars)], check=True)
     music()
 
 

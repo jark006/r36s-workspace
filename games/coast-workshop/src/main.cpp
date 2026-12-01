@@ -68,7 +68,7 @@ int main(int argc, char **argv)
 #endif
     r36s::Display display;
     r36s::Gfx gfx;
-    if (!display.open("山海修理铺", workshop::width, workshop::height, fullscreen) || !gfx.init(&display, nullptr)) {
+    if (!display.open("山海修理铺", workshop::width, workshop::height, fullscreen) || !gfx.init(&display, nullptr, 20)) {
         return 1;
     }
     r36s::Sound music;

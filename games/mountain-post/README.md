@@ -13,7 +13,7 @@
 
 选中未送出的信封后按 A 切换投递目标。敲错门只会显示提示。每次投递和点灯后自动保存。中途重新进入时，从上次送达的门口继续。完成点灯后从邮局继续散步。
 
-本项目以 GNU C++23、SDL2、GLES 2.0 和 640×480 为基线。山村、人物和动画由项目代码绘制。配乐是模块内谱写并合成的 24 秒拨弦循环。字体图集由工作区 Go Noto Kurrent 字体生成，完整字体及 SIL OFL 1.1 随包分发。 [字体来源与许可](../../runtime/assets/fonts/README.md)
+本项目以 GNU C++23、SDL2、GLES 2.0 和 640×480 为基线。山村、人物和动画由项目代码绘制。配乐是模块内谱写并合成的 24 秒拨弦循环。文字由运行时读取随包的 Go Noto Kurrent TTF 绘制。 [字体来源与许可](../../runtime/assets/fonts/README.md)
 
 从工作区根目录运行。
 
@@ -28,10 +28,8 @@ tools/r36s package mountain-post
 
 场景参数支持 `title`、`play`、`slope`、`bridge`、`satchel`、`reply`、`pause` 和 `over`。无场景参数的截图命令启用自动游玩。自测覆盖整条路线、切换信件、敲错门、地形边界、存档恢复和重新送信。固定帧、自动游玩和指定调试场景会隔离正式存档。正常存档文件名为 `r36s-mountain-post.sav`。 [调试参数](../../docs/development.md) · [真机与 Ports](../../docs/device.md)
 
-修改信件文案或配乐后，可从原始文案和谱面重新生成资源。
+修改配乐后可从谱面重新生成音轨。
 
 ```sh
-uv venv build/mountain-post-assets/.venv
-uv pip install --python build/mountain-post-assets/.venv/bin/python Pillow==12.3.0
-build/mountain-post-assets/.venv/bin/python games/mountain-post/tools/gen_assets.py
+python3 games/mountain-post/tools/gen_assets.py
 ```

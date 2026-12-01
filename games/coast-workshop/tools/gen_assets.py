@@ -1,25 +1,13 @@
 #!/usr/bin/env python3
-"""Build the Chinese UI atlas and two original music loops."""
+"""Build two original music loops."""
 
 from array import array
 from math import exp, pi, sin
 from pathlib import Path
-import subprocess
 import sys
 import wave
 
 MODULE = Path(__file__).resolve().parents[1]
-GEN_FONT = MODULE.parents[1] / "runtime/tools/gen_font.py"
-
-
-def build_font():
-    sources = (MODULE / "src").glob("*.?pp")
-    glyphs = {char for source in sources for char in source.read_text() if not char.isascii()}
-    subprocess.run(
-        [sys.executable, str(GEN_FONT), "--out", str(MODULE / "assets/font.bin"),
-         "--atlas-width", "512", "--cjk-size", "20", "--ascii-size", "18", "--cjk-chars", "".join(sorted(glyphs))],
-        check=True,
-    )
 
 
 def build_music(filename, chords, lead, beat, radio=False):
@@ -57,7 +45,6 @@ def build_music(filename, chords, lead, beat, radio=False):
 
 
 if __name__ == "__main__":
-    build_font()
     build_music(
         "music.wav",
         ((48, 55, 64, 67), (45, 55, 60, 64), (41, 53, 60, 64), (43, 55, 62, 69),

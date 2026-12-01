@@ -37,7 +37,7 @@ cmake --preset r36s
 ## 增加或迭代游戏
 
 1. 在 `games/<slug>/` 实现玩法。2D 场景可参考水晶猎手，有深度相机的场景可参考星舰突击。 [水晶猎手](../games/crystal-run/) · [星舰突击](../games/star-rift/)
-2. 用 `r36s_program(r36s-<slug> TITLE "..." MODE gles SOURCES ... LIBRARIES r36s-runtime ASSETS ...)` 注册程序，并从根 CMake 添加目录。构建输出旁会复制资源，打包使用同一份文件列表。新游戏统一使用 Go Noto Kurrent 字体，构建自动携带完整 TTF 与许可，未指定专用 `*font.bin` 时附带公共 UI 图集。专用图集由 `runtime/tools/gen_font.py` 的默认字体生成，补齐游戏文案后通过 `ASSETS` 注册。 [公共字体](../runtime/assets/fonts/README.md)
+2. 用 `r36s_program(r36s-<slug> TITLE "..." MODE gles SOURCES ... LIBRARIES r36s-runtime ASSETS ...)` 注册程序，并从根 CMake 添加目录。构建输出旁会复制资源，打包使用同一份文件列表。游戏运行时加载随包分发的 Go Noto Kurrent TTF，并按显示字号栅格化。 [公共字体](../runtime/assets/fonts/README.md)
 3. 用下表中的文件划分职责。通过 `r36s::GameLoop::run` 每帧处理输入、推进规则、处理事件并绘制。支持自动游玩和调试场景，便于从正式入口验证画面。
 4. 运行主机自测和图形验收，检查 HUD、文字、实体和边界。接着执行 [设备验证](device.md)。
 
@@ -62,7 +62,7 @@ cmake --preset r36s
 | `R36S_FIXED_DELTA_MS` | 1–250 毫秒的固定模拟步长，默认 0 使用真实时间 |
 | `R36S_DEBUG_STATE` | 游戏场景，如 `title`、`play`、`pause` 或 `over` |
 | `R36S_SAVE_DIR` | 存档目录，由调用者创建。相对存档名默认以可执行目录为基准 |
-| `R36S_FONT_PATH` | 游戏运行层字体路径 |
+| `R36S_FONT_PATH` | 覆盖游戏默认 TrueType 字体的可信本地 TTF 路径 |
 
 固定帧、自动游玩和调试场景关闭正式存档写入。可以用 `--self-test` 从包内直接运行无窗口测试。主机 GLES 调试使用 `offscreen`，SDL 软件输出使用 `dummy`。通过 SDL 环境变量手动选择窗口环境或设备后端时，直接运行目标可执行文件。
 

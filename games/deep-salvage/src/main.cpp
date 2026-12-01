@@ -54,10 +54,7 @@ int main(int argc, char **argv)
     r36s::Display display;
     if (!display.open("深海打捞 · Deep Salvage", salvage::screen_width, salvage::screen_height, fullscreen)) return 1;
     r36s::Gfx gfx;
-    const std::unique_ptr<char, decltype(&SDL_free)> base_path{SDL_GetBasePath(), SDL_free};
-    const auto font_path = std::filesystem::path{base_path ? base_path.get() : "."} / "deep-font.bin";
-    const char *font_override = r36s::env_string("R36S_FONT_PATH");
-    if (!gfx.init(&display, font_override ? font_override : font_path.c_str())) return 1;
+    if (!gfx.init(&display, nullptr, 16)) return 1;
     const auto options = r36s::run_options();
     r36s::GameLoop loop(options, display);
     r36s::Sound music;

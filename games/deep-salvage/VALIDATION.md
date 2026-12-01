@@ -2,7 +2,7 @@
 
 ## Go Noto Kurrent UI 更新 · 2026-12-01
 
-已将用户提供的 `GoNotoKurrent-Regular.ttf` 原样复制到 `runtime/assets/fonts/`。所有 UI 中文、英文、数字和标点由该字体栅格化为 `deep-font.bin`；完整 TTF、OFL 1.1 和版权记录随游戏分发。工作区新游戏默认图集和构建打包流程也已接入该字体，并在 AGENTS.md 记录统一要求。
+该轮验收记录的是迁移前的位图版本。当时完整 TTF、OFL 1.1 和版权记录随游戏分发。当前运行时字体流程见 [公共字体记录](../../runtime/assets/fonts/README.md)。
 
 - 源字体 SHA-256 为 `2f2cee5fbb2403df352ca2005247f6c4faa70f3086ebd31b6c62308b5f2f9865`，本机副本、安装包和正式 Ports 版本的完整 TTF 均与用户源文件一致。
 - 深海打捞专用图集为 330 个字形、256×413。检查公共 UI 图集和专用图集的字符均有源字体覆盖，并核对代表性中英文、数字和标点的像素与该 TTF 栅格化结果一致。

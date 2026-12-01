@@ -119,25 +119,34 @@ static void test_input()
 
 static void test_font()
 {
-    size_t size = 0;
-    const r36s::SdlPtr<void, SDL_free> data{SDL_LoadFile(R36S_RUNTIME_ASSET_DIR "/font.bin", &size)};
-    check(data != nullptr && size > 0, "font asset load");
-    if (data == nullptr) {
+    r36s::Font font;
+    check(!font.open(R36S_RUNTIME_ASSET_DIR "/fonts/GoNotoKurrent-OFL.txt"), "reject non-TTF file");
+    if (!font.open(R36S_RUNTIME_ASSET_DIR "/fonts/GoNotoKurrent-Regular.ttf")) {
+        check(false, "load bundled TrueType");
         return;
     }
-    const auto loaded = r36s::Font::parse({static_cast<const uint8_t *>(data.get()), size});
-    if (!loaded) {
-        check(false, "font parse");
-        return;
-    }
-    const auto &font = *loaded;
-    const r36s::FontGlyph *latin = font.find('A');
-    check(latin != nullptr && latin->w > 0 && latin->advance > 0, "font latin glyph");
-    const r36s::FontGlyph *cjk = font.find(0x4E2Du);
-    check(cjk != nullptr && cjk->w > 0, "font cjk glyph");
-    check(font.find(0x10FFFFu) == nullptr, "font missing glyph");
-    check(font.atlas_width() > 0 && font.atlas_height() > 0, "font atlas size");
-    check(font.baseline() > 0 && font.baseline() <= font.line_height(), "font metrics");
+    int uploads = 0;
+    int placements = 0;
+    int cjk_height = 0;
+    const auto upload = [&](const r36s::FontGlyph &glyph, std::span<const std::uint8_t> rgba, bool) {
+        ++uploads;
+        check(rgba.size() == static_cast<std::size_t>(glyph.w * glyph.h * 4) &&
+              std::ranges::any_of(rgba, [](std::uint8_t value) { return value == 0; }),
+              "padded TrueType glyph upload");
+    };
+    const auto place = [&](const r36s::FontGlyph &glyph, float, float) {
+        ++placements;
+        cjk_height = glyph.h;
+    };
+    font.draw("A 中", 17, 0, 0, upload, place);
+    const int small_height = cjk_height;
+    font.draw("A 中", 17, 0, 0, upload, place);
+    check(uploads == 2 && placements == 4, "reuse glyph cache by size");
+    font.draw("A 中", 47, 0, 0, upload, place);
+    check(uploads == 4 && placements == 6 && cjk_height > small_height * 2,
+          "large titles render from the TrueType outline");
+    check(font.text_width("废铁磁暴", 47) == 188 && font.baseline(17) <= font.line_height(17),
+          "measure actual TrueType pixel size");
 
     std::string_view cursor = "\xE4\xB8\xAD";
     check(r36s::next_codepoint(cursor) == 0x4E2Du, "utf8 cjk");
@@ -151,11 +160,6 @@ static void test_font()
     check(r36s::next_codepoint(cursor) == 0xFFFDu, "utf8 surrogate");
     cursor = "\xC0\x80";
     check(r36s::next_codepoint(cursor) == 0xFFFDu, "utf8 overlong");
-
-
-    uint8_t broken[64]{};
-    memcpy(broken, "R36F", 4);
-    check(!r36s::Font::parse(broken), "font corrupt header");
 }
 
 static void transform_point(const r36s::Mat4 *matrix, float x, float y, float z,

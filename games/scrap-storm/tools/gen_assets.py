@@ -1,29 +1,17 @@
 #!/usr/bin/env python3
-"""Regenerate the game font atlas and an original 16-second loop."""
+"""Regenerate the original 16-second loop."""
 
 from array import array
 import math
 from pathlib import Path
 import random
-import subprocess
 import sys
 import wave
 
 
 GAME = Path(__file__).resolve().parents[1]
-ROOT = GAME.parents[1]
 SAMPLE_RATE = 22050
 STEP = SAMPLE_RATE // 8
-
-
-def generate_font():
-    paths = [*sorted((GAME / "src").glob("*.[ch]pp")), ROOT / "runtime/src/menu.cpp"]
-    characters = sorted({ch for path in paths for ch in path.read_text() if ord(ch) >= 128})
-    subprocess.run(
-        [sys.executable, ROOT / "runtime/tools/gen_font.py", "--out", GAME / "assets/font.bin",
-         "--ascii-size", "15", "--cjk-size", "17", "--cjk-chars", "".join(characters)],
-        check=True,
-    )
 
 
 def generate_music():
@@ -70,5 +58,4 @@ def generate_music():
 
 
 if __name__ == "__main__":
-    generate_font()
     generate_music()

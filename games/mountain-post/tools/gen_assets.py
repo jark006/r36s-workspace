@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Generate Mountain Post's Go Noto atlas and original plucked-string loop."""
+"""Generate Mountain Post's original plucked-string loop."""
 
 import math
 from array import array
 from pathlib import Path
-import subprocess
 import sys
 import wave
 
 GAME = Path(__file__).resolve().parents[1]
-ROOT = GAME.parents[1]
 RATE = 24_000
 BEAT = 0.75
 
@@ -24,17 +22,6 @@ PHRASES = (
     (41, (65, 69, 72, 74, 69)),
     (43, (67, 71, 74, 67, None)),
 )
-
-
-def write_font():
-    sources = "".join(path.read_text(encoding="utf-8") for path in (GAME / "src").glob("*.[ch]pp"))
-    glyphs = "".join(sorted({char for char in sources if not char.isascii()}))
-    subprocess.run(
-        [sys.executable, str(ROOT / "runtime/tools/gen_font.py"),
-         "--ascii-size", "19", "--cjk-size", "22", "--atlas-width", "512",
-         "--cjk-chars", glyphs, "--out", str(GAME / "assets/font.bin")],
-        check=True,
-    )
 
 
 def pluck(track, pitch, start, volume, length):
@@ -72,5 +59,4 @@ def write_music():
 
 
 if __name__ == "__main__":
-    write_font()
     write_music()

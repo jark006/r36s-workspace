@@ -187,9 +187,9 @@ public:
     Gfx(const Gfx &) = delete;
     Gfx &operator=(const Gfx &) = delete;
 
-    /* font_path may be nullptr: the loader then tries $R36S_FONT_PATH, the asset
-     * next to the binary, the current directory and the runtime asset directory. */
-    bool init(const Display *display, const char *font_path);
+    /* Loads a TrueType face from font_path, $R36S_FONT_PATH or the bundled TTF.
+     * Text scales multiply the base pixel size before rasterization. */
+    bool init(const Display *display, const char *font_path, int font_size = 17);
     void shutdown();
 
     /* Selects the window framebuffer and starts a 2D batch. */

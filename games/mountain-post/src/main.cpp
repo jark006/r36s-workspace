@@ -71,7 +71,7 @@ int main(int argc, char **argv)
     r36s::Display display;
     r36s::Gfx gfx;
     if (!display.open("山间邮局", post::width, post::height, fullscreen) ||
-        !gfx.init(&display, nullptr)) {
+        !gfx.init(&display, nullptr, 22)) {
         return 1;
     }
 

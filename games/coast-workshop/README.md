@@ -44,10 +44,8 @@ tools/r36s package coast-workshop
 
 C++23、SDL2 和 GLES 2.0，输出分辨率 640 × 480。地图、车辆、设施、UI 美术、委托文案和循环曲《从青溪到海边》《过溪》均为本项目原创。UI 使用工作区的 Go Noto Kurrent 字体，原字体、OFL 许可和版权文件随包分发。 [字体来源与许可](../../runtime/assets/fonts/README.md)
 
-用下面的命令重建字形图集和原声音轨。游戏运行时只读取生成的资源。
+用下面的命令重建原声音轨。
 
 ```sh
-uv venv build/coast-workshop-assets/.venv
-uv pip install --python build/coast-workshop-assets/.venv/bin/python Pillow==12.3.0
-build/coast-workshop-assets/.venv/bin/python games/coast-workshop/tools/gen_assets.py
+python3 games/coast-workshop/tools/gen_assets.py
 ```

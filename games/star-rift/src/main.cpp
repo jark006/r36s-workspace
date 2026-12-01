@@ -143,7 +143,7 @@ int main(int argc, char **argv)
         return 1;
     }
     r36s::Gfx gfx;
-    if (!gfx.init(&display, nullptr)) {
+    if (!gfx.init(&display, nullptr, 16)) {
         return 1;
     }
     Scene scene;

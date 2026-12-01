@@ -54,28 +54,10 @@ R36S_FRAMES=360 R36S_FIXED_DELTA_MS=16 R36S_AUTOPLAY=1 "$launcher" --half-res
 
 ## 资源
 
-场景模型由 [scene.cpp](src/scene.cpp) 生成。月面纹理、光照和雾由项目自编 GLSL 生成，源码与编译后的 Vulkan 1.0 SPIR-V 随项目分发。界面图集使用 18 px Noto Sans CJK SC 和 16 px DejaVu Sans Mono。 [字体许可](../../runtime/README.md)
+场景模型由 [scene.cpp](src/scene.cpp) 生成。月面纹理、光照和雾由项目自编 GLSL 生成，源码与编译后的 Vulkan 1.0 SPIR-V 随项目分发。SDL 界面按显示字号绘制随包的 Go Noto Kurrent TTF。 [字体许可](../../runtime/assets/fonts/README.md)
 
 ```sh
 for shader in games/lunar-relay/assets/relay.vert games/lunar-relay/assets/relay.frag; do
   glslangValidator -V --target-env vulkan1.0 "$shader" -o "$shader.spv"
 done
-```
-
-更新界面文案后，从项目根目录重新生成字形资源。生成器需要 Pillow，Noto Sans CJK 的系统字体集合使用索引 2 的简体字形。
-
-```sh
-glyphs=$(python3 - <<'PY'
-from pathlib import Path
-
-source = Path("games/lunar-relay/src")
-glyphs = {char for path in source.iterdir() if path.suffix in (".cpp", ".hpp")
-          for char in path.read_text(encoding="utf-8") if not char.isascii()}
-print("".join(sorted(glyphs)))
-PY
-)
-python3 runtime/tools/gen_font.py --out games/lunar-relay/assets/relay-font.bin \
-  --ascii-font /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf \
-  --cjk-font /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc \
-  --cjk-index 2 --cjk-size 18 --ascii-size 16 --cjk-chars "$glyphs"
 ```

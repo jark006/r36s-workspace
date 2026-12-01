@@ -14,6 +14,8 @@
 
 OpenCV Mobile 使用上游 Linux x86_64（Ubuntu 22.04）或 AArch64（Debian Bookworm）静态 SDK。可用 `-DR36S_OPENCV_MOBILE_ROOT=...` 指向同版本、同目标架构的已解压 SDK。AArch64 SDK 依赖固件的 `libgomp.so.1`。stb、cgltf 和 pl_mpeg 的实现各自集中在一个 C++ 编译单元。使用 stb Vorbis API 时，先定义 `STB_VORBIS_HEADER_ONLY` 再包含 `<stb_vorbis.c>`。
 
+共用字体渲染直接编译仓库内的 stb_truetype v1.26。头文件保留上游 MIT 与公共领域双许可，SHA-256 为 `ecd30b05e0dd4fea3a13c26810dd9e1992dc379049482c393d5a19e6b5090aab`。 [上游](https://github.com/nothings/stb) · [源码与许可](vendor/stb/stb_truetype.h)
+
 ```sh
 cmake --preset host -DR36S_THIRD_PARTY=ON
 tools/r36s smoke media-test

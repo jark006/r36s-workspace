@@ -14,7 +14,7 @@
 - 项目自有 C++ 代码用 RAII 管理资源，以引用表达必需对象，以 `std::span` 和 `std::string_view` 表达借用的缓冲区和文本。有明确外部格式的文件按字段编码。
 - 游戏提供 `--self-test`、固定帧、截图和自动游玩，测试与调试入口隔离写存档。新增机制时优先直接验证状态变化、资源或交互。平台功能的验收覆盖实际设备路径。
 - 资源和生成方法放在所属模块，记录来源和许可。构建、截图、私有配置、工具链与存档放入忽略目录。保留已有工作区产物和设备存档。
-- 新游戏的所有 UI 文字统一使用 `runtime/assets/fonts/GoNotoKurrent-Regular.ttf`，安装包携带完整原字体及其 OFL/版权记录。`r36s_program` 自动附带这些公共资源；默认图集为 `runtime/assets/ui/font.bin`，专用字形图集用 `runtime/tools/gen_font.py` 的默认字体生成并补齐游戏文案。详见 [公共字体记录](runtime/assets/fonts/README.md)。
+- 游戏的所有 UI 文字统一在运行时读取 `runtime/assets/fonts/GoNotoKurrent-Regular.ttf` 的随包副本，并按显示字号栅格化字形。`r36s_program` 自动附带完整原字体及其 OFL 和版权记录。详见 [公共字体记录](runtime/assets/fonts/README.md)。
 
 ## 工作流程
 

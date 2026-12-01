@@ -20,7 +20,7 @@ private:
     void mission(const Game &game) const;
 
     SDL_Renderer &renderer_;
-    std::optional<r36s::Font> font_;
+    mutable r36s::Font font_;
     r36s::SdlPtr<SDL_Texture, SDL_DestroyTexture> atlas_;
 };
 

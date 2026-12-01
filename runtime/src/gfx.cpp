@@ -15,10 +15,6 @@
 
 namespace r36s {
 
-#ifndef R36S_RUNTIME_ASSET_DIR
-#define R36S_RUNTIME_ASSET_DIR "assets"
-#endif
-
 namespace {
 
 constexpr int QUAD_CAPACITY = 10922;
@@ -81,6 +77,7 @@ struct GlApi {
     PFNGLPIXELSTOREIPROC PixelStorei;
     PFNGLSHADERSOURCEPROC ShaderSource;
     PFNGLTEXIMAGE2DPROC TexImage2D;
+    PFNGLTEXSUBIMAGE2DPROC TexSubImage2D;
     PFNGLTEXPARAMETERIPROC TexParameteri;
     PFNGLUNIFORM1IPROC Uniform1i;
     PFNGLUNIFORMMATRIX4FVPROC UniformMatrix4fv;
@@ -105,6 +102,7 @@ struct Gfx::Impl {
     float white_v;
     int draw_calls;
     Font font;
+    float font_size;
     int width;
     int height;
     float offset_x;
@@ -200,6 +198,7 @@ static bool load_gl(GlApi *gl)
     LOAD_GL(PixelStorei)
     LOAD_GL(ShaderSource)
     LOAD_GL(TexImage2D)
+    LOAD_GL(TexSubImage2D)
     LOAD_GL(TexParameteri)
     LOAD_GL(Uniform1i)
     LOAD_GL(UniformMatrix4fv)
@@ -274,81 +273,15 @@ static bool program_create(const GlApi *gl, Program *program)
     return true;
 }
 
-static bool file_exists(const char *path)
-{
-    SDL_RWops *stream = SDL_RWFromFile(path, "rb");
-    if (stream == nullptr) {
-        return false;
-    }
-    SDL_RWclose(stream);
-    return true;
-}
-
-static bool load_font_file(Font *font, const char *path)
-{
-    size_t size = 0;
-    const SdlPtr<void, SDL_free> data{SDL_LoadFile(path, &size)};
-    if (data == nullptr) {
-        return false;
-    }
-    auto loaded = Font::parse({static_cast<const uint8_t *>(data.get()), size});
-    const bool ok = loaded.has_value();
-    if (loaded) {
-        *font = std::move(*loaded);
-    }
-    if (!ok) {
-        fprintf(stderr, "gfx: %s is not a valid R36F font asset\n", path);
-    }
-    return ok;
-}
-
-static bool load_font(Font *font, const char *explicit_path)
-{
-    if (explicit_path != nullptr && explicit_path[0] != '\0') {
-        return load_font_file(font, explicit_path);
-    }
-    const char *environment = env_string("R36S_FONT_PATH");
-    if (environment != nullptr) {
-        return load_font_file(font, environment);
-    }
-
-    char buffer[4096];
-    char *base_path = SDL_GetBasePath();
-    static const char *relative[] = {"font.bin", "assets/font.bin"};
-    bool ok = false;
-    for (size_t index = 0;
-         index < sizeof(relative) / sizeof(relative[0]) && !ok; ++index) {
-        if (base_path != nullptr) {
-            snprintf(buffer, sizeof(buffer), "%s%s", base_path, relative[index]);
-            if (file_exists(buffer)) {
-                ok = load_font_file(font, buffer);
-            }
-        }
-        if (!ok) {
-            snprintf(buffer, sizeof(buffer), "%s", relative[index]);
-            if (file_exists(buffer)) {
-                ok = load_font_file(font, buffer);
-            }
-        }
-    }
-    SDL_free(base_path);
-    if (ok) {
-        return true;
-    }
-    snprintf(buffer, sizeof(buffer), "%s/font.bin", R36S_RUNTIME_ASSET_DIR);
-    return load_font_file(font, buffer);
-}
-
-static GLuint upload_font_texture(const GlApi *gl, const Font *font,
-                                  GLint filter)
+static GLuint create_font_texture(const GlApi *gl, GLint filter)
 {
     GLuint texture = 0;
     gl->GenTextures(1, &texture);
     gl->BindTexture(GL_TEXTURE_2D, texture);
     gl->PixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    gl->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)font->atlas_width(),
-                   (GLsizei)font->atlas_height(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                   font->pixels().data());
+    gl->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, Font::atlas_size, Font::atlas_size,
+                   0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    gl->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, Font::white_pixel.data());
     gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
     gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -388,8 +321,7 @@ Gfx::~Gfx()
     shutdown();
 }
 
-bool Gfx::init(const Display *display,
-                   const char *font_path)
+bool Gfx::init(const Display *display, const char *font_path, int font_size)
 {
     if (display == nullptr) {
         return false;
@@ -403,13 +335,14 @@ bool Gfx::init(const Display *display,
     impl->display = display;
     impl->width = display->width;
     impl->height = display->height;
+    impl->font_size = static_cast<float>(std::clamp(font_size, 1, 128));
 
     if (!load_gl(&impl->gl) || !program_create(&impl->gl, &impl->program)) {
         shutdown();
         return false;
     }
-    if (!load_font(&impl->font, font_path)) {
-        fprintf(stderr, "gfx: no usable font asset found\n");
+    if (!impl->font.open(font_path)) {
+        fprintf(stderr, "gfx: %s\n", SDL_GetError());
         shutdown();
         return false;
     }
@@ -419,14 +352,13 @@ bool Gfx::init(const Display *display,
     if (filter_name != nullptr && std::string_view{filter_name} == "nearest") {
         filter = GL_NEAREST;
     }
-    impl->texture = upload_font_texture(&impl->gl, &impl->font, filter);
-    impl->white_u = 2.0f / (float)impl->font.atlas_width();
-    impl->white_v = 2.0f / (float)impl->font.atlas_height();
+    impl->texture = create_font_texture(&impl->gl, filter);
+    impl->white_u = impl->white_v = 0.5f / Font::atlas_size;
 
     impl->vertices.reset(new (std::nothrow) QuadVertex[VERTEX_CAPACITY]);
     impl->gl.GenBuffers(1, &impl->vbo);
     impl->gl.GenBuffers(1, &impl->index_buffer);
-    if (impl->vertices == nullptr || impl->vbo == 0 || impl->index_buffer == 0 ||
+    if (impl->vertices == nullptr || impl->texture == 0 || impl->vbo == 0 || impl->index_buffer == 0 ||
         !impl->create_index_buffer()) {
         shutdown();
         return false;
@@ -615,7 +547,7 @@ void Gfx::set_offset(float dx, float dy)
 
 float Gfx::text_width(float scale, std::string_view text) const
 {
-    return impl_ ? impl_->font.text_width(text, scale) : 0.0f;
+    return impl_ ? impl_->font.text_width(text, Font::pixel_size(scale, impl_->font_size)) : 0.0f;
 }
 
 void Gfx::text_centered(float center_x, float y, float scale, Color color, std::string_view label)
@@ -635,31 +567,20 @@ void Gfx::text(float x, float y, float scale,
         return;
     }
     auto *impl = impl_.get();
-    const float baseline = y + (float)impl->font.baseline() * scale;
-    const float inverse_width = 1.0f / (float)impl->font.atlas_width();
-    const float inverse_height = 1.0f / (float)impl->font.atlas_height();
-    float pen = x;
-    std::string_view cursor = text;
-    while (!cursor.empty()) {
-        const uint32_t codepoint = next_codepoint(cursor);
-        const FontGlyph *glyph = impl->font.find(codepoint);
-        if (glyph == nullptr) {
-            pen += 8.0f * scale;
-            continue;
-        }
-        if (glyph->w > 0 && glyph->h > 0) {
-            impl->push_quad(pen + static_cast<float>(glyph->bearing_x) * scale,
-                      baseline + static_cast<float>(glyph->bearing_y) * scale,
-                      static_cast<float>(glyph->w) * scale,
-                      static_cast<float>(glyph->h) * scale,
-                      static_cast<float>(glyph->x) * inverse_width,
-                      static_cast<float>(glyph->y) * inverse_height,
-                      (float)(glyph->x + glyph->w) * inverse_width,
-                      (float)(glyph->y + glyph->h) * inverse_height,
-                      color);
-        }
-        pen += static_cast<float>(glyph->advance) * scale;
-    }
+    impl->font.draw(text, Font::pixel_size(scale, impl->font_size), x, y,
+        [&](const FontGlyph &glyph, std::span<const std::uint8_t> rgba, bool reset) {
+            if (reset) {
+                impl->batch_flush();
+            }
+            impl->gl.TexSubImage2D(GL_TEXTURE_2D, 0, glyph.x, glyph.y, glyph.w, glyph.h,
+                                   GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        },
+        [&](const FontGlyph &glyph, float left, float top) {
+            constexpr float unit = 1.0f / Font::atlas_size;
+            impl->push_quad(left, top, glyph.w, glyph.h,
+                            glyph.x * unit, glyph.y * unit,
+                            (glyph.x + glyph.w) * unit, (glyph.y + glyph.h) * unit, color);
+        });
 }
 
 void Gfx::end()

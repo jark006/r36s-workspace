@@ -16,7 +16,7 @@ static void usage(FILE *stream, const char *program)
     fprintf(stream, "Usage: %s [--probe scene|text|bench|pipeline] [--font PATH]\n"
                     "       %s --self-test\n"
                     "  scene  interactive 3D diagnostic (default)\n"
-                    "  text   inspect the bitmap font and 2D batch\n"
+                    "  text   inspect the TrueType font and 2D batch\n"
                     "  bench  measure render, present and texture upload costs\n"
                     "  pipeline  measure runtime 2D batching and 3D render targets\n"
                     "  --font applies to text, bench and pipeline\n",

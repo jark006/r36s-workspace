@@ -1,98 +1,204 @@
 #include "font.hpp"
 
+#include <SDL.h>
+
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#include <stb_truetype.h>
+
 #include <algorithm>
-#include <array>
+#include <cmath>
+#include <filesystem>
+#include <unordered_map>
+#include <vector>
 
 namespace r36s {
 namespace {
 
-constexpr std::size_t header_size = 40;
-constexpr std::size_t glyph_record_size = 20;
-constexpr std::size_t max_glyphs = 8192;
-constexpr unsigned max_atlas_size = 4096;
-
-std::uint16_t read_u16(std::span<const std::uint8_t> bytes, std::size_t offset)
+// Check the SFNT directory before passing the bundled TrueType face to stb.
+bool true_type_tables(std::span<const std::uint8_t> data)
 {
-    return static_cast<std::uint16_t>(bytes[offset] | (bytes[offset + 1] << 8));
-}
-
-std::uint32_t read_u32(std::span<const std::uint8_t> bytes, std::size_t offset)
-{
-    return std::uint32_t{bytes[offset]} | (std::uint32_t{bytes[offset + 1]} << 8) |
-           (std::uint32_t{bytes[offset + 2]} << 16) | (std::uint32_t{bytes[offset + 3]} << 24);
+    if (data.size() < 12 || data[0] != 0 || data[1] != 1 || data[2] != 0 || data[3] != 0) {
+        return false;
+    }
+    const unsigned count = (data[4] << 8) | data[5];
+    if (count > (data.size() - 12) / 16) {
+        return false;
+    }
+    const auto read_u32 = [&](std::size_t i) {
+        return (std::uint32_t{data[i]} << 24) | (std::uint32_t{data[i + 1]} << 16) |
+               (std::uint32_t{data[i + 2]} << 8) | data[i + 3];
+    };
+    bool outlines = false;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto record = 12 + i * 16;
+        const auto offset = read_u32(record + 8);
+        const auto size = read_u32(record + 12);
+        if (offset > data.size() || size > data.size() - offset) {
+            return false;
+        }
+        outlines |= read_u32(record) == 0x676c7966; // glyf
+    }
+    return outlines;
 }
 
 } // namespace
 
-std::optional<Font> Font::parse(std::span<const std::uint8_t> data)
+struct Font::Impl {
+    std::unique_ptr<std::uint8_t, decltype(&SDL_free)> bytes{nullptr, SDL_free};
+    stbtt_fontinfo face{};
+    int ascent{};
+    int descent{};
+    int line_gap{};
+    int fallback{};
+    int x{};
+    int y{1}; // Row zero contains the white pixel used for shapes.
+    int row_height{};
+    std::unordered_map<std::uint64_t, FontGlyph> glyphs;
+    std::vector<std::uint8_t> coverage;
+    std::vector<std::uint8_t> rgba;
+
+    int index(std::uint32_t cp) const;
+    int advance(int glyph, float scale) const;
+    const FontGlyph &get(int glyph, int pixels, float scale, const Upload &upload);
+};
+
+int Font::Impl::index(std::uint32_t cp) const
 {
-    constexpr std::array magic{'R', '3', '6', 'F'};
-    if (data.size() < header_size || !std::ranges::equal(data.first<4>(), magic) ||
-        read_u16(data, 4) != 1) {
-        return std::nullopt;
-    }
-
-    Font font;
-    font.atlas_width_ = read_u16(data, 8);
-    font.atlas_height_ = read_u16(data, 10);
-    font.line_height_ = read_u16(data, 12);
-    font.baseline_ = read_u16(data, 14);
-    const auto glyph_count = read_u16(data, 16);
-    const std::size_t bitmap_offset = read_u32(data, 20);
-    const std::size_t bitmap_size = read_u32(data, 24);
-    const std::size_t glyph_offset = read_u32(data, 28);
-    const std::size_t glyph_size = read_u32(data, 32);
-    const auto fits = [size = data.size()](std::size_t offset, std::size_t count) {
-        return offset <= size && count <= size - offset;
-    };
-
-    if (font.atlas_width_ == 0 || font.atlas_width_ > max_atlas_size ||
-        font.atlas_height_ == 0 || font.atlas_height_ > max_atlas_size ||
-        font.line_height_ == 0 || font.baseline_ > font.line_height_ ||
-        glyph_count == 0 || glyph_count > max_glyphs ||
-        glyph_size != glyph_count * glyph_record_size ||
-        !fits(glyph_offset, glyph_size) || !fits(bitmap_offset, bitmap_size)) {
-        return std::nullopt;
-    }
-    const std::size_t required_bitmap = std::size_t{font.atlas_width_} * font.atlas_height_ * 4;
-    if (bitmap_size < required_bitmap) {
-        return std::nullopt;
-    }
-
-    font.glyphs_.reserve(glyph_count);
-    for (std::size_t offset = glyph_offset; offset < glyph_offset + glyph_size;
-         offset += glyph_record_size) {
-        const FontGlyph glyph{
-            read_u32(data, offset), read_u16(data, offset + 4), read_u16(data, offset + 6),
-            read_u16(data, offset + 8), read_u16(data, offset + 10),
-            static_cast<std::int16_t>(read_u16(data, offset + 12)),
-            static_cast<std::int16_t>(read_u16(data, offset + 14)), read_u16(data, offset + 16)};
-        if (glyph.x + glyph.w > font.atlas_width_ || glyph.y + glyph.h > font.atlas_height_ ||
-            (!font.glyphs_.empty() && font.glyphs_.back().codepoint >= glyph.codepoint)) {
-            return std::nullopt;
-        }
-        font.glyphs_.push_back(glyph);
-    }
-
-    const auto bitmap = data.subspan(bitmap_offset, required_bitmap);
-    font.pixels_.assign(bitmap.begin(), bitmap.end());
-    return font;
+    const int glyph = stbtt_FindGlyphIndex(&face, static_cast<int>(cp));
+    return glyph ? glyph : fallback;
 }
 
-const FontGlyph *Font::find(std::uint32_t codepoint) const
+int Font::Impl::advance(int glyph, float scale) const
 {
-    const auto found = std::ranges::lower_bound(glyphs_, codepoint, {}, &FontGlyph::codepoint);
-    return found != glyphs_.end() && found->codepoint == codepoint ? &*found : nullptr;
+    int units = 0;
+    stbtt_GetGlyphHMetrics(&face, glyph, &units, nullptr);
+    return static_cast<int>(std::lround(units * scale));
 }
 
-float Font::text_width(std::string_view text, float scale) const
+const FontGlyph &Font::Impl::get(int glyph, int pixels, float scale, const Upload &upload)
 {
-    float width = 0.0f;
+    const auto key = (std::uint64_t{static_cast<unsigned>(pixels)} << 32) | static_cast<unsigned>(glyph);
+    if (const auto found = glyphs.find(key); found != glyphs.end()) {
+        return found->second;
+    }
+    FontGlyph tile{};
+    tile.advance = advance(glyph, scale);
+    int left, top, right, bottom;
+    stbtt_GetGlyphBitmapBox(&face, glyph, scale, scale, &left, &top, &right, &bottom);
+    const int width = right - left;
+    const int height = bottom - top;
+    if (width <= 0 || height <= 0 || width + 2 > atlas_size || height + 2 >= atlas_size) {
+        return glyphs.emplace(key, tile).first->second;
+    }
+    tile.w = width + 2;
+    tile.h = height + 2;
+    tile.bearing_x = left - 1;
+    tile.bearing_y = top - 1;
+
+    if (x + tile.w > atlas_size) {
+        x = 0;
+        y += row_height;
+        row_height = 0;
+    }
+    const bool reset = y + tile.h > atlas_size;
+    if (reset) {
+        glyphs.clear();
+        x = 0;
+        y = 1;
+        row_height = 0;
+    }
+    tile.x = x;
+    tile.y = y;
+    x += tile.w;
+    row_height = std::max(row_height, tile.h);
+
+    coverage.assign(static_cast<std::size_t>(tile.w) * tile.h, 0);
+    stbtt_MakeGlyphBitmap(&face, coverage.data() + tile.w + 1, width, height, tile.w, scale, scale, glyph);
+    rgba.assign(coverage.size() * 4, 255);
+    for (std::size_t i = 0; i < coverage.size(); ++i) {
+        rgba[i * 4 + 3] = coverage[i];
+    }
+    upload(tile, rgba, reset);
+    return glyphs.emplace(key, tile).first->second;
+}
+
+Font::Font() = default;
+Font::~Font() = default;
+
+bool Font::open(const char *path)
+{
+    constexpr char filename[] = "GoNotoKurrent-Regular.ttf";
+    if (!path || !*path) {
+        path = SDL_getenv("R36S_FONT_PATH");
+    }
+    std::filesystem::path bundled;
+    if (!path || !*path) {
+        const std::unique_ptr<char, decltype(&SDL_free)> base{SDL_GetBasePath(), SDL_free};
+        bundled = base ? std::filesystem::path{base.get()} / filename : std::filesystem::path{filename};
+        path = bundled.c_str();
+    }
+    auto next = std::make_unique<Impl>();
+    std::size_t size = 0;
+    next->bytes.reset(static_cast<std::uint8_t *>(SDL_LoadFile(path, &size)));
+    if (!next->bytes) {
+        return false;
+    }
+    if (!true_type_tables({next->bytes.get(), size}) || !stbtt_InitFont(&next->face, next->bytes.get(), 0)) {
+        SDL_SetError("Invalid TrueType font: %s", path);
+        return false;
+    }
+    stbtt_GetFontVMetrics(&next->face, &next->ascent, &next->descent, &next->line_gap);
+    next->fallback = stbtt_FindGlyphIndex(&next->face, 0xfffd);
+    impl_ = std::move(next);
+    return true;
+}
+
+int Font::pixel_size(float scale, float base_size)
+{
+    return std::isfinite(scale) && scale > 0
+        ? static_cast<int>(std::lround(std::clamp(base_size * scale, 1.0f, 128.0f))) : 0;
+}
+
+int Font::baseline(int pixels) const
+{
+    return static_cast<int>(std::ceil(impl_->ascent * stbtt_ScaleForMappingEmToPixels(&impl_->face, pixels)));
+}
+
+int Font::line_height(int pixels) const
+{
+    const int units = impl_->ascent - impl_->descent + impl_->line_gap;
+    return static_cast<int>(std::ceil(units * stbtt_ScaleForMappingEmToPixels(&impl_->face, pixels)));
+}
+
+int Font::text_width(std::string_view text, int pixels) const
+{
+    if (!impl_ || pixels <= 0) {
+        return 0;
+    }
+    const float scale = stbtt_ScaleForMappingEmToPixels(&impl_->face, pixels);
+    int width = 0;
     while (!text.empty()) {
-        const auto *glyph = find(next_codepoint(text));
-        width += (glyph ? static_cast<float>(glyph->advance) : 8.0f) * scale;
+        width += impl_->advance(impl_->index(next_codepoint(text)), scale);
     }
     return width;
+}
+
+void Font::draw(std::string_view text, int pixels, float x, float y, const Upload &upload, const Place &place)
+{
+    if (!impl_ || pixels <= 0 || pixels > 128) {
+        return;
+    }
+    const float scale = stbtt_ScaleForMappingEmToPixels(&impl_->face, pixels);
+    const float base = std::round(y) + baseline(pixels);
+    float pen = std::round(x);
+    while (!text.empty()) {
+        const auto &glyph = impl_->get(impl_->index(next_codepoint(text)), pixels, scale, upload);
+        if (glyph.w > 0) {
+            place(glyph, pen + glyph.bearing_x, base + glyph.bearing_y);
+        }
+        pen += glyph.advance;
+    }
 }
 
 std::uint32_t next_codepoint(std::string_view &text)
