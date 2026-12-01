@@ -23,4 +23,4 @@ R36S_GLES_PROBE_BENCH_FRAMES=120 "$probe" --probe pipeline
 
 两个基准均用 `R36S_GLES_PROBE_BENCH_FRAMES` 设置每个场景的采样帧数。`pipeline` 每组预热 16 帧，每帧绘制后调用 `glFinish`，计时包含 2D 合成和文字提交。该模式不翻页，输出渲染耗时。 [Mali-G31 实测](../../docs/hardware.md)
 
-基准默认每个场景采样 60 帧，字形样本使用运行时加载的 Go Noto Kurrent TTF。 [公共字体](../../runtime/assets/fonts/README.md) · [硬件基线](../../docs/hardware.md)
+基准默认每个场景采样 60 帧，字形样本使用运行时加载的 font.ttf。 [字体说明](../../runtime/assets/fonts/README.md) · [硬件基线](../../docs/hardware.md)

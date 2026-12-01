@@ -1,27 +1,10 @@
 # 深海打捞验收记录
 
-## Go Noto Kurrent UI 更新 · 2026-12-01
-
-该轮验收记录的是迁移前的位图版本。当时完整 TTF、OFL 1.1 和版权记录随游戏分发。当前运行时字体流程见 [公共字体记录](../../runtime/assets/fonts/README.md)。
-
-- 源字体 SHA-256 为 `2f2cee5fbb2403df352ca2005247f6c4faa70f3086ebd31b6c62308b5f2f9865`，本机副本、安装包和正式 Ports 版本的完整 TTF 均与用户源文件一致。
-- 深海打捞专用图集为 330 个字形、256×413。检查公共 UI 图集和专用图集的字符均有源字体覆盖，并核对代表性中英文、数字和标点的像素与该 TTF 栅格化结果一致。
-- `tools/r36s check host --render` 通过，涵盖 CTest、5 个安装器测试和图形及音频检查。另检查深海打捞标题、整备、指南、潜航、低氧、暂停、结算和完成界面。
-- `tools/r36s check r36s` 通过，确认游戏安装布局包含完整字体与许可文件。
-- 设备临时包通过哈希校验、43 项自测、标题/指南/带 ALSA 音频潜航截图；正式 Ports 根启动器完成标题截图与 1,000 帧自动航程，三件遗物全部回收。
-- 更新前记录的 13 个其他启动器及存档 SHA-256 保持一致，包含用户正在使用的 44 字节深海打捞存档。菜单文件逐字节未变，上一版本及原启动器备份均保留。
-
-正式 Ports 启动器位于 `/roms/ports/r36s-deep-salvage.sh`。使用 `tools/r36s package deep-salvage` 可从源码生成 `build/packages/r36s-deep-salvage.tar.gz`。 [设备部署手册](../../docs/device.md)
-
-字体更新通过验收时，设备正式版本位于 `/roms/ports/r36s-deep-salvage/.releases/fa3750d011d45141441ae21fc1ee1f81edbaa5ac07d37b940e7d72a3a33e1636/`，原启动器备份位于 `/roms/ports/r36s-deep-salvage/.backups/install-0or94kch/r36s-deep-salvage.sh`。
-
 ## 玩法与 Ports 验收 · 2026-12-01
-
-本轮验证早于上述字体更新。
 
 ### 结果
 
-主机与 R36S 均通过无窗口自测。游戏已安装到正式 `/roms/ports/r36s-deep-salvage.sh`，菜单登记为「深海打捞 · Deep Salvage」。刷新 EmulationStation 游戏列表后可在 Ports 中选择。最终正式启动器完成标题、带音频潜航和 1,000 帧自动航程截图。
+主机与 R36S 均通过无窗口自测。游戏已安装到正式 `/roms/ports/r36s-deep-salvage.sh`，菜单登记为「深海打捞」。刷新 EmulationStation 游戏列表后可在 Ports 中选择。最终正式启动器完成标题、带音频潜航和 1,000 帧自动航程截图。
 
 ### 已执行检查
 

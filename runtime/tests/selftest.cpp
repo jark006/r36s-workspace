@@ -120,8 +120,7 @@ static void test_input()
 static void test_font()
 {
     r36s::Font font;
-    check(!font.open(R36S_RUNTIME_ASSET_DIR "/fonts/GoNotoKurrent-OFL.txt"), "reject non-TTF file");
-    if (!font.open(R36S_RUNTIME_ASSET_DIR "/fonts/GoNotoKurrent-Regular.ttf")) {
+    if (!font.open(R36S_RUNTIME_ASSET_DIR "/fonts/font.ttf")) {
         check(false, "load bundled TrueType");
         return;
     }

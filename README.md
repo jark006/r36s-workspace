@@ -33,5 +33,5 @@ tools/r36s package crystal-run button-check
 - 应用与游戏开发、调试入口和验收见 [开发指南](docs/development.md)。
 - 成品游戏、可玩 Demo 和实用应用可安装到 Ports。测试和探针在设备调试目录运行。 [部署手册](docs/device.md)
 - 掌机输入、显示和性能实测见 [平台记录](docs/hardware.md)。
-- 新游戏统一使用 [Go Noto Kurrent UI 字体](runtime/assets/fonts/README.md)，构建自动携带完整字体及许可。
+- 游戏文字渲染统一使用 font.ttf [字体说明](runtime/assets/fonts/README.md)，构建自动携带完整字体文件。
 - Agent 的工作范围和约束见 [AGENTS.md](AGENTS.md)。

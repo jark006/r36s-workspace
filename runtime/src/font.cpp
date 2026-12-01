@@ -128,7 +128,7 @@ Font::~Font() = default;
 
 bool Font::open(const char *path)
 {
-    constexpr char filename[] = "GoNotoKurrent-Regular.ttf";
+    constexpr char filename[] = "font.ttf";
     if (!path || !*path) {
         path = SDL_getenv("R36S_FONT_PATH");
     }

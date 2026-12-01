@@ -37,7 +37,7 @@ cmake --preset r36s
 ## 增加或迭代游戏
 
 1. 在 `games/<slug>/` 实现玩法。2D 场景可参考水晶猎手，有深度相机的场景可参考星舰突击。 [水晶猎手](../games/crystal-run/) · [星舰突击](../games/star-rift/)
-2. 用 `r36s_program(r36s-<slug> TITLE "..." MODE gles SOURCES ... LIBRARIES r36s-runtime ASSETS ...)` 注册程序，并从根 CMake 添加目录。构建输出旁会复制资源，打包使用同一份文件列表。游戏运行时加载随包分发的 Go Noto Kurrent TTF，并按显示字号栅格化。 [公共字体](../runtime/assets/fonts/README.md)
+2. 用 `r36s_program(r36s-<slug> TITLE "..." MODE gles SOURCES ... LIBRARIES r36s-runtime ASSETS ...)` 注册程序，并从根 CMake 添加目录。构建输出旁会复制资源，打包使用同一份文件列表。游戏运行时加载随包分发的 font.ttf，并按显示字号栅格化。[字体说明](../runtime/assets/fonts/README.md)
 3. 用下表中的文件划分职责。通过 `r36s::GameLoop::run` 每帧处理输入、推进规则、处理事件并绘制。支持自动游玩和调试场景，便于从正式入口验证画面。
 4. 运行主机自测和图形验收，检查 HUD、文字、实体和边界。接着执行 [设备验证](device.md)。
 

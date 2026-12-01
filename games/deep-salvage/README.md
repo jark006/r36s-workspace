@@ -60,7 +60,7 @@ tools/r36s package deep-salvage
 
 C++23 + SDL2 + GLES 2.0，640×480。逻辑与绘制分离，2D 矩形和中文字形由运行层合批。分层海水、光束、远景、沉船、珊瑚、潜艇和宝物均为原创程序绘制；音乐与音效为原创合成，不依赖外部美术或音频下载。运行时不需要 Python 依赖。
 
-所有 UI 文字（中文、英文、数字和标点）在运行时读取随包的 `GoNotoKurrent-Regular.ttf`，按显示字号栅格化。完整 TTF、OFL 1.1 和版权文件随安装包携带。
+所有 UI 文字（中文、英文、数字和标点）在运行时读取随包的 `font.ttf`，按显示字号栅格化。
 
 - `src/game.cpp`：地图、菜单、潜航、事件和自动驾驶。
 - `src/profile.cpp`：存档字段编码、校验和原子写入。
@@ -75,4 +75,4 @@ C++23 + SDL2 + GLES 2.0，640×480。逻辑与绘制分离，2D 矩形和中文�
 python3 games/deep-salvage/tools/gen_assets.py
 ```
 
-[资源来源与许可](assets/LICENSE.md) · [设备验收记录](VALIDATION.md) · [Ports 部署手册](../../docs/device.md)
+[资源来源](assets/LICENSE.md) · [设备验收记录](VALIDATION.md) · [Ports 部署手册](../../docs/device.md)
