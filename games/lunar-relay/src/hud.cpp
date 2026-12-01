@@ -17,14 +17,7 @@ constexpr float base_font_size = 18;
 
 bool Hud::open()
 {
-    if (!font_.open()) {
-        return false;
-    }
-
-    atlas_.reset(SDL_CreateTexture(&renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
-                                   r36s::Font::atlas_size, r36s::Font::atlas_size));
-    return atlas_ &&
-        SDL_SetTextureBlendMode(atlas_.get(), SDL_BLENDMODE_BLEND) == 0 &&
+    return font_.open() &&
         SDL_RenderSetLogicalSize(&renderer_, screen_width, screen_height) == 0 &&
         SDL_SetRenderDrawBlendMode(&renderer_, SDL_BLENDMODE_BLEND) == 0;
 }
@@ -38,17 +31,7 @@ void Hud::rectangle(int x, int y, int width, int height, SDL_Color color) const
 
 void Hud::text(int x, int y, std::string_view label, SDL_Color color, float scale) const
 {
-    SDL_SetTextureColorMod(atlas_.get(), color.r, color.g, color.b);
-    font_.draw(label, r36s::Font::pixel_size(scale, base_font_size), x, y,
-        [&](const r36s::FontGlyph &glyph, std::span<const std::uint8_t> rgba, bool) {
-            const SDL_Rect bounds{glyph.x, glyph.y, glyph.w, glyph.h};
-            SDL_UpdateTexture(atlas_.get(), &bounds, rgba.data(), glyph.w * 4);
-        },
-        [&](const r36s::FontGlyph &glyph, float left, float top) {
-            const SDL_Rect source{glyph.x, glyph.y, glyph.w, glyph.h};
-            const SDL_FRect dest{left, top, static_cast<float>(glyph.w), static_cast<float>(glyph.h)};
-            SDL_RenderCopyF(&renderer_, atlas_.get(), &source, &dest);
-        });
+    font_.draw(label, r36s::Font::pixel_size(scale, base_font_size), x, y, color);
 }
 
 void Hud::centered(int y, std::string_view label, SDL_Color color, float scale) const

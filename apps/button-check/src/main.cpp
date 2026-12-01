@@ -1,7 +1,7 @@
 #include "r36s_runtime.hpp"
+#include "sdl_font.hpp"
 
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -11,70 +11,14 @@ constexpr int SCREEN_HEIGHT = 480;
 constexpr int MAX_BUTTONS = 64;
 constexpr int MAX_AXES = 16;
 
-struct Color {
-    Uint8 r;
-    Uint8 g;
-    Uint8 b;
-    Uint8 a;
-};
-
-static const Color COLOR_BG = {18, 21, 24, 255};
-static const Color COLOR_PANEL = {31, 36, 41, 255};
-static const Color COLOR_BORDER = {82, 91, 99, 255};
-static const Color COLOR_TEXT = {228, 232, 235, 255};
-static const Color COLOR_MUTED = {139, 148, 156, 255};
-static const Color COLOR_ACTIVE = {27, 180, 145, 255};
-static const Color COLOR_ACCENT = {242, 183, 64, 255};
-static const Color COLOR_ALERT = {221, 78, 73, 255};
-
-using Glyph = std::array<uint8_t, 7>;
-static constexpr auto FONT = [] {
-    std::array<Glyph, 128> glyphs{};
-    glyphs[' '] = {0, 0, 0, 0, 0, 0, 0};
-    glyphs['#'] = {10, 31, 10, 10, 31, 10, 0};
-    glyphs['+'] = {0, 4, 4, 31, 4, 4, 0};
-    glyphs['-'] = {0, 0, 0, 31, 0, 0, 0};
-    glyphs['.'] = {0, 0, 0, 0, 0, 6, 6};
-    glyphs['/'] = {1, 2, 2, 4, 8, 8, 16};
-    glyphs[':'] = {0, 6, 6, 0, 6, 6, 0};
-    glyphs['0'] = {14, 17, 19, 21, 25, 17, 14};
-    glyphs['1'] = {4, 12, 4, 4, 4, 4, 14};
-    glyphs['2'] = {14, 17, 1, 2, 4, 8, 31};
-    glyphs['3'] = {30, 1, 1, 14, 1, 1, 30};
-    glyphs['4'] = {2, 6, 10, 18, 31, 2, 2};
-    glyphs['5'] = {31, 16, 16, 30, 1, 1, 30};
-    glyphs['6'] = {14, 16, 16, 30, 17, 17, 14};
-    glyphs['7'] = {31, 1, 2, 4, 8, 8, 8};
-    glyphs['8'] = {14, 17, 17, 14, 17, 17, 14};
-    glyphs['9'] = {14, 17, 17, 15, 1, 1, 14};
-    glyphs['A'] = {14, 17, 17, 31, 17, 17, 17};
-    glyphs['B'] = {30, 17, 17, 30, 17, 17, 30};
-    glyphs['C'] = {14, 17, 16, 16, 16, 17, 14};
-    glyphs['D'] = {30, 17, 17, 17, 17, 17, 30};
-    glyphs['E'] = {31, 16, 16, 30, 16, 16, 31};
-    glyphs['F'] = {31, 16, 16, 30, 16, 16, 16};
-    glyphs['G'] = {14, 17, 16, 23, 17, 17, 15};
-    glyphs['H'] = {17, 17, 17, 31, 17, 17, 17};
-    glyphs['I'] = {14, 4, 4, 4, 4, 4, 14};
-    glyphs['J'] = {7, 2, 2, 2, 2, 18, 12};
-    glyphs['K'] = {17, 18, 20, 24, 20, 18, 17};
-    glyphs['L'] = {16, 16, 16, 16, 16, 16, 31};
-    glyphs['M'] = {17, 27, 21, 21, 17, 17, 17};
-    glyphs['N'] = {17, 25, 21, 19, 17, 17, 17};
-    glyphs['O'] = {14, 17, 17, 17, 17, 17, 14};
-    glyphs['P'] = {30, 17, 17, 30, 16, 16, 16};
-    glyphs['Q'] = {14, 17, 17, 17, 21, 18, 13};
-    glyphs['R'] = {30, 17, 17, 30, 20, 18, 17};
-    glyphs['S'] = {15, 16, 16, 14, 1, 1, 30};
-    glyphs['T'] = {31, 4, 4, 4, 4, 4, 4};
-    glyphs['U'] = {17, 17, 17, 17, 17, 17, 14};
-    glyphs['V'] = {17, 17, 17, 17, 17, 10, 4};
-    glyphs['W'] = {17, 17, 17, 21, 21, 21, 10};
-    glyphs['X'] = {17, 17, 10, 4, 10, 17, 17};
-    glyphs['Y'] = {17, 17, 10, 4, 4, 4, 4};
-    glyphs['Z'] = {31, 1, 2, 4, 8, 16, 31};
-    return glyphs;
-}();
+static const SDL_Color COLOR_BG = {18, 21, 24, 255};
+static const SDL_Color COLOR_PANEL = {31, 36, 41, 255};
+static const SDL_Color COLOR_BORDER = {82, 91, 99, 255};
+static const SDL_Color COLOR_TEXT = {228, 232, 235, 255};
+static const SDL_Color COLOR_MUTED = {139, 148, 156, 255};
+static const SDL_Color COLOR_ACTIVE = {27, 180, 145, 255};
+static const SDL_Color COLOR_ACCENT = {242, 183, 64, 255};
+static const SDL_Color COLOR_ALERT = {221, 78, 73, 255};
 
 struct InputState {
     r36s::SdlPtr<SDL_Joystick, SDL_JoystickClose> handle;
@@ -87,45 +31,15 @@ struct InputState {
     char last_event[96];
 };
 
-static void set_color(SDL_Renderer *renderer, Color color)
+static void set_color(SDL_Renderer *renderer, SDL_Color color)
 {
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
 }
 
-static int text_width(const char *text, int scale)
+static void draw_text_center(const r36s::SdlFont &font, int center_x, int y, int pixels,
+                             const char *text, SDL_Color color)
 {
-    const int length = (int)strlen(text);
-    return length == 0 ? 0 : length * 6 * scale - scale;
-}
-
-static void draw_text(SDL_Renderer *renderer, int x, int y, int scale,
-                      const char *text, Color color)
-{
-    set_color(renderer, color);
-    for (const unsigned char *p = (const unsigned char *)text; *p != '\0'; ++p) {
-        unsigned char ch = *p;
-        if (ch >= 'a' && ch <= 'z') {
-            ch = (unsigned char)(ch - 'a' + 'A');
-        }
-        if (ch >= 128) {
-            ch = ' ';
-        }
-        for (int row = 0; row < 7; ++row) {
-            for (int col = 0; col < 5; ++col) {
-                if ((FONT[ch][row] & (1u << (4 - col))) != 0u) {
-                    SDL_Rect pixel = {x + col * scale, y + row * scale, scale, scale};
-                    SDL_RenderFillRect(renderer, &pixel);
-                }
-            }
-        }
-        x += 6 * scale;
-    }
-}
-
-static void draw_text_center(SDL_Renderer *renderer, int center_x, int y, int scale,
-                             const char *text, Color color)
-{
-    draw_text(renderer, center_x - text_width(text, scale) / 2, y, scale, text, color);
+    font.draw(text, pixels, center_x - font.text_width(text, pixels) / 2, y, color);
 }
 
 static void fill_circle(SDL_Renderer *renderer, int center_x, int center_y, int radius)
@@ -177,7 +91,8 @@ static bool button_pressed(const InputState *input, int raw_button)
     return raw_button >= 0 && raw_button < MAX_BUTTONS && input->buttons[raw_button];
 }
 
-static void draw_button_box(SDL_Renderer *renderer, const InputState *input,
+static void draw_button_box(SDL_Renderer *renderer, const r36s::SdlFont &font,
+                            const InputState *input,
                             int x, int y, int width, int height,
                             const char *label, int raw_button)
 {
@@ -187,24 +102,27 @@ static void draw_button_box(SDL_Renderer *renderer, const InputState *input,
     SDL_RenderFillRect(renderer, &rect);
     set_color(renderer, active ? COLOR_TEXT : COLOR_BORDER);
     SDL_RenderDrawRect(renderer, &rect);
-    draw_text_center(renderer, x + width / 2, y + 7, 2, label, COLOR_TEXT);
+    const bool compact = height < 36;
+    const int label_size = compact ? 14 : (width <= 52 ? 16 : 18);
+    draw_text_center(font, x + width / 2, y + (compact ? 0 : 3), label_size, label, COLOR_TEXT);
 
     char raw[12];
     snprintf(raw, sizeof(raw), "B%d", raw_button);
-    draw_text_center(renderer, x + width / 2, y + height - 10, 1, raw,
+    draw_text_center(font, x + width / 2, y + height - 16, 11, raw,
                      active ? COLOR_TEXT : COLOR_MUTED);
 }
 
-static void draw_round_button(SDL_Renderer *renderer, const InputState *input,
+static void draw_round_button(SDL_Renderer *renderer, const r36s::SdlFont &font,
+                              const InputState *input,
                               int center_x, int center_y, const char *label,
-                              int raw_button, Color idle_color)
+                              int raw_button, SDL_Color idle_color)
 {
     const bool active = button_pressed(input, raw_button);
     set_color(renderer, active ? COLOR_ACTIVE : idle_color);
     fill_circle(renderer, center_x, center_y, 24);
     set_color(renderer, active ? COLOR_TEXT : COLOR_BORDER);
     draw_circle_outline(renderer, center_x, center_y, 24);
-    draw_text_center(renderer, center_x, center_y - 7, 2, label, COLOR_TEXT);
+    draw_text_center(font, center_x, center_y - 15, 19, label, COLOR_TEXT);
 }
 
 static int axis_position(Sint16 value, int radius)
@@ -212,7 +130,8 @@ static int axis_position(Sint16 value, int radius)
     return (int)((value / 32767.0f) * radius);
 }
 
-static void draw_stick(SDL_Renderer *renderer, const InputState *input,
+static void draw_stick(SDL_Renderer *renderer, const r36s::SdlFont &font,
+                       const InputState *input,
                        int center_x, int center_y, const char *label,
                        int x_axis, int y_axis, int raw_button)
 {
@@ -220,7 +139,7 @@ static void draw_stick(SDL_Renderer *renderer, const InputState *input,
     const Sint16 x_value = x_axis < MAX_AXES ? input->axes[x_axis] : 0;
     const Sint16 y_value = y_axis < MAX_AXES ? input->axes[y_axis] : 0;
 
-    draw_text_center(renderer, center_x, center_y - 74, 1, label, COLOR_TEXT);
+    draw_text_center(font, center_x, center_y - 78, 13, label, COLOR_TEXT);
     set_color(renderer, COLOR_PANEL);
     fill_circle(renderer, center_x, center_y, radius);
     set_color(renderer, COLOR_BORDER);
@@ -237,8 +156,8 @@ static void draw_stick(SDL_Renderer *renderer, const InputState *input,
 
     char values[48];
     snprintf(values, sizeof(values), "X%d %d  Y%d %d", x_axis, x_value, y_axis, y_value);
-    draw_text_center(renderer, center_x, center_y + 57, 1, values, COLOR_MUTED);
-    draw_button_box(renderer, input, center_x - 28, center_y + 78, 56, 31,
+    draw_text_center(font, center_x, center_y + 53, 12, values, COLOR_MUTED);
+    draw_button_box(renderer, font, input, center_x - 28, center_y + 78, 56, 31,
                     raw_button == 14 ? "L3" : "R3", raw_button);
 }
 
@@ -407,54 +326,54 @@ static bool save_screenshot(SDL_Renderer *renderer, const char *path)
     return saved;
 }
 
-static bool render(SDL_Renderer *renderer, const InputState *input,
-                   const char *screenshot_path)
+static bool render(SDL_Renderer *renderer, const r36s::SdlFont &font,
+                   const InputState *input, const char *screenshot_path)
 {
     set_color(renderer, COLOR_BG);
     SDL_RenderClear(renderer);
 
-    draw_text_center(renderer, SCREEN_WIDTH / 2, 12, 3, "R36S BUTTON CHECK", COLOR_TEXT);
+    draw_text_center(font, SCREEN_WIDTH / 2, 0, 29, "R36S BUTTON CHECK", COLOR_TEXT);
 
     set_color(renderer, input->handle != nullptr ? COLOR_ACTIVE : COLOR_ALERT);
     fill_circle(renderer, 19, 39, 5);
-    draw_text(renderer, 31, 35, 1, input->name, COLOR_MUTED);
+    font.draw(input->name, 12, 31, 29, COLOR_MUTED);
 
-    draw_button_box(renderer, input, 12, 54, 76, 42, "L2", 6);
-    draw_button_box(renderer, input, 100, 54, 76, 42, "L1", 4);
-    draw_button_box(renderer, input, 188, 54, 76, 42, "SELECT", 12);
-    draw_button_box(renderer, input, 276, 54, 76, 42, "START", 13);
-    draw_button_box(renderer, input, 364, 54, 76, 42, "FN", 16);
-    draw_button_box(renderer, input, 452, 54, 76, 42, "R1", 5);
-    draw_button_box(renderer, input, 540, 54, 76, 42, "R2", 7);
+    draw_button_box(renderer, font, input, 12, 54, 76, 42, "L2", 6);
+    draw_button_box(renderer, font, input, 100, 54, 76, 42, "L1", 4);
+    draw_button_box(renderer, font, input, 188, 54, 76, 42, "SELECT", 12);
+    draw_button_box(renderer, font, input, 276, 54, 76, 42, "START", 13);
+    draw_button_box(renderer, font, input, 364, 54, 76, 42, "FN", 16);
+    draw_button_box(renderer, font, input, 452, 54, 76, 42, "R1", 5);
+    draw_button_box(renderer, font, input, 540, 54, 76, 42, "R2", 7);
 
     SDL_Rect dpad_panel = {12, 110, 176, 243};
     draw_panel(renderer, dpad_panel);
-    draw_text_center(renderer, 100, 119, 1, "D-PAD", COLOR_MUTED);
-    draw_button_box(renderer, input, 74, 143, 52, 48, "UP", 8);
-    draw_button_box(renderer, input, 74, 251, 52, 48, "DOWN", 9);
-    draw_button_box(renderer, input, 20, 197, 52, 48, "LEFT", 10);
-    draw_button_box(renderer, input, 128, 197, 52, 48, "RIGHT", 11);
+    draw_text_center(font, 100, 113, 13, "D-PAD", COLOR_MUTED);
+    draw_button_box(renderer, font, input, 74, 143, 52, 48, "UP", 8);
+    draw_button_box(renderer, font, input, 74, 251, 52, 48, "DOWN", 9);
+    draw_button_box(renderer, font, input, 20, 197, 52, 48, "LEFT", 10);
+    draw_button_box(renderer, font, input, 128, 197, 52, 48, "RIGHT", 11);
 
     SDL_Rect sticks_panel = {199, 110, 242, 243};
     draw_panel(renderer, sticks_panel);
-    draw_stick(renderer, input, 260, 207, "LEFT STICK", 0, 1, 14);
-    draw_stick(renderer, input, 380, 207, "RIGHT STICK", 2, 3, 15);
+    draw_stick(renderer, font, input, 260, 207, "LEFT STICK", 0, 1, 14);
+    draw_stick(renderer, font, input, 380, 207, "RIGHT STICK", 2, 3, 15);
 
     SDL_Rect face_panel = {452, 110, 176, 243};
     draw_panel(renderer, face_panel);
-    draw_text_center(renderer, 540, 119, 1, "FACE BUTTONS", COLOR_MUTED);
-    draw_round_button(renderer, input, 540, 166, "X", 2, COLOR_PANEL);
-    draw_round_button(renderer, input, 540, 286, "B", 0, COLOR_PANEL);
-    draw_round_button(renderer, input, 480, 226, "Y", 3, COLOR_PANEL);
-    draw_round_button(renderer, input, 600, 226, "A", 1, COLOR_PANEL);
+    draw_text_center(font, 540, 113, 13, "FACE BUTTONS", COLOR_MUTED);
+    draw_round_button(renderer, font, input, 540, 166, "X", 2, COLOR_PANEL);
+    draw_round_button(renderer, font, input, 540, 286, "B", 0, COLOR_PANEL);
+    draw_round_button(renderer, font, input, 480, 226, "Y", 3, COLOR_PANEL);
+    draw_round_button(renderer, font, input, 600, 226, "A", 1, COLOR_PANEL);
 
     SDL_Rect status_panel = {12, 365, 616, 101};
     draw_panel(renderer, status_panel);
     char status[96];
     snprintf(status, sizeof(status), "BUTTONS %d  AXES %d", input->button_count,
              input->axis_count);
-    draw_text_center(renderer, SCREEN_WIDTH / 2, 378, 2, status, COLOR_TEXT);
-    draw_text_center(renderer, SCREEN_WIDTH / 2, 405, 2, input->last_event, COLOR_ACCENT);
+    draw_text_center(font, SCREEN_WIDTH / 2, 370, 20, status, COLOR_TEXT);
+    draw_text_center(font, SCREEN_WIDTH / 2, 398, 20, input->last_event, COLOR_ACCENT);
 
     char active[128] = "ACTIVE";
     size_t used = strlen(active);
@@ -469,8 +388,8 @@ static bool render(SDL_Renderer *renderer, const InputState *input,
     if (used == strlen("ACTIVE")) {
         snprintf(active, sizeof(active), "ACTIVE NONE");
     }
-    draw_text_center(renderer, SCREEN_WIDTH / 2, 437, 1, active, COLOR_MUTED);
-    draw_text_center(renderer, SCREEN_WIDTH / 2, 451, 1,
+    draw_text_center(font, SCREEN_WIDTH / 2, 430, 12, active, COLOR_MUTED);
+    draw_text_center(font, SCREEN_WIDTH / 2, 444, 12,
                      "EXIT: START + SELECT OR START + FN", COLOR_MUTED);
 
     const bool screenshot_ok = screenshot_path == nullptr || save_screenshot(renderer, screenshot_path);
@@ -551,6 +470,11 @@ int main(int argc, char **argv)
         return 1;
     }
     SDL_RenderSetLogicalSize(renderer.get(), SCREEN_WIDTH, SCREEN_HEIGHT);
+    r36s::SdlFont font{*renderer};
+    if (!font.open()) {
+        fprintf(stderr, "Font initialization failed: %s\n", SDL_GetError());
+        return 1;
+    }
 
     InputState input{};
     input.instance_id = -1;
@@ -570,7 +494,7 @@ int main(int argc, char **argv)
         }
         ++frame_count;
         const bool final_test_frame = options.frames > 0 && frame_count >= options.frames;
-        screenshot_ok = render(renderer.get(), &input, final_test_frame ? options.screenshot : nullptr);
+        screenshot_ok = render(renderer.get(), font, &input, final_test_frame ? options.screenshot : nullptr);
         if (final_test_frame) {
             running = false;
         }

@@ -14,7 +14,7 @@
 
 ## 在工作区根目录运行
 
-主机需要 CMake 3.21+、Ninja、GCC 13+ 的 C++ 编译器、Python 3.11+ 和 SDL2 开发包。图形自测需要 Mesa EGL 或可用的系统 EGL。交叉构建另需 `curl`、`tar`、XZ 和 `readelf`。Ubuntu 的常用依赖为 `cmake ninja-build build-essential g++ python3 libsdl2-dev libegl-mesa0 libgl1-mesa-dri curl xz-utils binutils`。
+主机需要 CMake 3.21+、Ninja、GCC 13+ 的 C++ 编译器、Python 3.11+ 和 SDL2 开发包。图形自测需要 Mesa EGL 或可用的系统 EGL。系统字体由 Fontconfig 选取。交叉构建另需 `curl`、`tar`、XZ 和 `readelf`。Ubuntu 的常用依赖为 `cmake ninja-build build-essential g++ python3 libsdl2-dev libegl-mesa0 libgl1-mesa-dri fontconfig fonts-noto-cjk curl xz-utils binutils`。
 
 ```sh
 tools/r36s list
@@ -33,5 +33,5 @@ tools/r36s package crystal-run button-check
 - 应用与游戏开发、调试入口和验收见 [开发指南](docs/development.md)。
 - 成品游戏、可玩 Demo 和实用应用可安装到 Ports。测试和探针在设备调试目录运行。 [部署手册](docs/device.md)
 - 掌机输入、显示和性能实测见 [平台记录](docs/hardware.md)。
-- 游戏文字渲染统一使用 font.ttf [字体说明](runtime/assets/fonts/README.md)，构建自动携带完整字体文件。
+- 游戏与应用在运行时使用系统字体。 [字体说明](runtime/assets/fonts/README.md)
 - Agent 的工作范围和约束见 [AGENTS.md](AGENTS.md)。

@@ -34,6 +34,7 @@ public:
     void draw(std::string_view text, int pixels, float x, float y, const Upload &upload, const Place &place);
 
 private:
+    bool open_face(const char *path, int face_index, bool require_chinese = false);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

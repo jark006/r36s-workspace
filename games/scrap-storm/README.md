@@ -38,7 +38,7 @@ tools/r36s package scrap-storm
 
 使用 GNU C++23、SDL2 和 GLES 2.0。调试场景支持 `title`、`help`、`play`、`pause`、`upgrade`、`boss`、`over`、`round`、`supply`、`edge` 和 `last-blade`。不指定场景时，`tools/r36s smoke` 启用自动游玩。程序自测涵盖连续击败两次督公、相机边界、补给、保底刀片和致命伤害的判定。
 
-战场、磁车、机器人和特效均由游戏代码绘制。背景音乐是本项目合成的原创循环，音效由运行层实时合成。游戏从随包分发的 font.ttf 按显示字号生成字形。重新生成音乐可运行 `python3 games/scrap-storm/tools/gen_assets.py`。
+战场、磁车、机器人和特效均由游戏代码绘制。背景音乐是本项目合成的原创循环，音效由运行层实时合成。游戏从系统字体按显示字号生成字形。重新生成音乐可运行 `python3 games/scrap-storm/tools/gen_assets.py`。
 
 [调试参数](../../docs/development.md) · [真机与 Ports](../../docs/device.md) · [字体说明](../../runtime/assets/fonts/README.md)
 

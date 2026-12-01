@@ -42,7 +42,7 @@ tools/r36s package coast-workshop
 
 ## 技术与素材
 
-C++23、SDL2 和 GLES 2.0，输出分辨率 640 × 480。地图、车辆、设施、UI 美术、委托文案和循环曲《从青溪到海边》《过溪》均为本项目原创。UI 使用工作区的 font.ttf。[字体说明](../../runtime/assets/fonts/README.md)
+C++23、SDL2 和 GLES 2.0，输出分辨率 640 × 480。地图、车辆、设施、UI 美术、委托文案和循环曲《从青溪到海边》《过溪》均为本项目原创。UI 使用系统字体。 [字体说明](../../runtime/assets/fonts/README.md)
 
 用下面的命令重建原声音轨。
 

@@ -54,7 +54,7 @@ R36S_FRAMES=360 R36S_FIXED_DELTA_MS=16 R36S_AUTOPLAY=1 "$launcher" --half-res
 
 ## 资源
 
-场景模型由 [scene.cpp](src/scene.cpp) 生成。月面纹理、光照和雾由项目自编 GLSL 生成，源码与编译后的 Vulkan 1.0 SPIR-V 随项目分发。SDL 界面按显示字号绘制随包的 font.ttf。[字体说明](../../runtime/assets/fonts/README.md)
+场景模型由 [scene.cpp](src/scene.cpp) 生成。月面纹理、光照和雾由项目自编 GLSL 生成，源码与编译后的 Vulkan 1.0 SPIR-V 随项目分发。SDL 界面使用系统字体按显示字号绘制。 [字体说明](../../runtime/assets/fonts/README.md)
 
 ```sh
 for shader in games/lunar-relay/assets/relay.vert games/lunar-relay/assets/relay.frag; do

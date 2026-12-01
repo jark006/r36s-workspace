@@ -7,39 +7,77 @@
 #include <stb_truetype.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
-#include <filesystem>
+#include <cstdio>
+#include <limits>
+#include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace r36s {
 namespace {
 
-// Check the SFNT directory before passing the bundled TrueType face to stb.
-bool true_type_tables(std::span<const std::uint8_t> data)
+// TTC directories share tables whose offsets are relative to the entire file.
+int sfnt_face_offset(std::span<const std::uint8_t> data, unsigned face_index)
 {
-    if (data.size() < 12 || data[0] != 0 || data[1] != 1 || data[2] != 0 || data[3] != 0) {
-        return false;
-    }
-    const unsigned count = (data[4] << 8) | data[5];
-    if (count > (data.size() - 12) / 16) {
-        return false;
+    if (data.size() < 12 || data.size() > std::numeric_limits<int>::max()) {
+        return -1;
     }
     const auto read_u32 = [&](std::size_t i) {
         return (std::uint32_t{data[i]} << 24) | (std::uint32_t{data[i + 1]} << 16) |
                (std::uint32_t{data[i + 2]} << 8) | data[i + 3];
     };
+    std::size_t face = 0;
+    if (read_u32(0) == 0x74746366) { // ttcf
+        const auto version = read_u32(4);
+        const auto faces = read_u32(8);
+        if ((version != 0x00010000 && version != 0x00020000) ||
+            faces > (data.size() - 12) / 4 || face_index >= faces) {
+            return -1;
+        }
+        face = read_u32(12 + 4 * static_cast<std::size_t>(face_index));
+    } else if (face_index != 0) {
+        return -1;
+    }
+    if (face > data.size() - 12) {
+        return -1;
+    }
+    const auto version = read_u32(face);
+    if (version != 0x00010000 && version != 0x4f54544f) { // TrueType or OTTO
+        return -1;
+    }
+    const unsigned count = (data[face + 4] << 8) | data[face + 5];
+    if (count > (data.size() - face - 12) / 16) {
+        return -1;
+    }
     bool outlines = false;
     for (unsigned i = 0; i < count; ++i) {
-        const auto record = 12 + i * 16;
+        const auto record = face + 12 + i * 16;
         const auto offset = read_u32(record + 8);
         const auto size = read_u32(record + 12);
         if (offset > data.size() || size > data.size() - offset) {
-            return false;
+            return -1;
         }
-        outlines |= read_u32(record) == 0x676c7966; // glyf
+        const auto tag = read_u32(record);
+        outlines |= size != 0 && (tag == 0x676c7966 || tag == 0x43464620); // glyf or CFF
     }
-    return outlines;
+    return outlines ? static_cast<int>(face) : -1;
+}
+
+std::optional<int> parse_face_index(std::string_view value)
+{
+    if (value.empty()) {
+        return std::nullopt;
+    }
+    int index = 0;
+    const auto end = value.data() + value.size();
+    const auto [position, error] = std::from_chars(value.data(), end, index);
+    if (error != std::errc{} || position != end || index < 0) {
+        return std::nullopt;
+    }
+    return index;
 }
 
 } // namespace
@@ -128,28 +166,66 @@ Font::~Font() = default;
 
 bool Font::open(const char *path)
 {
-    constexpr char filename[] = "font.ttf";
     if (!path || !*path) {
         path = SDL_getenv("R36S_FONT_PATH");
     }
-    std::filesystem::path bundled;
-    if (!path || !*path) {
-        const std::unique_ptr<char, decltype(&SDL_free)> base{SDL_GetBasePath(), SDL_free};
-        bundled = base ? std::filesystem::path{base.get()} / filename : std::filesystem::path{filename};
-        path = bundled.c_str();
+    if (path && *path) {
+        const char *value = SDL_getenv("R36S_FONT_INDEX");
+        const auto face = parse_face_index(value && *value ? value : "0");
+        if (!face) {
+            SDL_SetError("R36S_FONT_INDEX must be a nonnegative font face index");
+            return false;
+        }
+        return open_face(path, *face);
     }
+
+    // Read the index first so the rest of the output is the complete file path.
+    auto *match = popen("fc-match --format '%{index}\\n%{file}' "
+                        "'sans-serif:lang=zh-cn:scalable=true:charset=41 4e2d'", "r");
+    std::array<char, 4096> output{};
+    std::size_t size = 0;
+    if (match) {
+        size = std::fread(output.data(), 1, output.size(), match);
+        const bool complete = std::feof(match);
+        if (pclose(match) != 0 || !complete) {
+            size = 0;
+        }
+    }
+    const std::string_view result{output.data(), size};
+    const auto separator = result.find('\n');
+    const auto face = parse_face_index(result.substr(0, separator));
+    if (!face || separator == result.npos || separator + 1 == size) {
+        SDL_SetError("Cannot find a system Chinese font with fc-match. Set R36S_FONT_PATH to a local font");
+        return false;
+    }
+    const std::string file{result.substr(separator + 1)};
+    return open_face(file.c_str(), *face, true);
+}
+
+bool Font::open_face(const char *path, int face_index, bool require_chinese)
+{
     auto next = std::make_unique<Impl>();
     std::size_t size = 0;
     next->bytes.reset(static_cast<std::uint8_t *>(SDL_LoadFile(path, &size)));
     if (!next->bytes) {
         return false;
     }
-    if (!true_type_tables({next->bytes.get(), size}) || !stbtt_InitFont(&next->face, next->bytes.get(), 0)) {
-        SDL_SetError("Invalid TrueType font: %s", path);
+    const auto offset = sfnt_face_offset({next->bytes.get(), size}, static_cast<unsigned>(face_index));
+    if (offset < 0 || !stbtt_InitFont(&next->face, next->bytes.get(), offset)) {
+        SDL_SetError("Invalid or unsupported font face %d: %s", face_index, path);
+        return false;
+    }
+    if (require_chinese && (!stbtt_FindGlyphIndex(&next->face, 'A') ||
+                            !stbtt_FindGlyphIndex(&next->face, 0x4e2d))) {
+        SDL_SetError("Install a system Chinese font or set R36S_FONT_PATH. Face %d lacks Chinese or ASCII: %s",
+                     face_index, path);
         return false;
     }
     stbtt_GetFontVMetrics(&next->face, &next->ascent, &next->descent, &next->line_gap);
     next->fallback = stbtt_FindGlyphIndex(&next->face, 0xfffd);
+    if (next->fallback == 0) {
+        next->fallback = stbtt_FindGlyphIndex(&next->face, 0x25a1); // □
+    }
     impl_ = std::move(next);
     return true;
 }

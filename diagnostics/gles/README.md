@@ -9,7 +9,7 @@
 | `--probe bench` | 测量清屏、全屏填充、批处理、独立 draw call、字形和纹理上传 |
 | `--probe pipeline` | 测量运行层的 2D 索引批处理，以及 3D 直出、等分辨率离屏、75% 和 50% 离屏合成 |
 
-场景和字体预览可按 Esc 或 Start + Fn 退出，支持 `R36S_FRAMES` 与 `R36S_SCREENSHOT`。场景也支持 `R36S_AUTOPLAY=1`。给字体预览和基准传入 `--font PATH` 可切换为可信的本地 TTF，`R36S_GLES_PROBE_FILTER=nearest` 可切换到最近邻采样。
+场景和字体预览可按 Esc 或 Start + Fn 退出，支持 `R36S_FRAMES` 与 `R36S_SCREENSHOT`。场景也支持 `R36S_AUTOPLAY=1`。给字体预览和基准传入 `--font PATH` 可切换为可信的本地字体，`R36S_GLES_PROBE_FILTER=nearest` 可切换到最近邻采样。
 
 从项目根目录运行 `tools/r36s smoke gles-test`，生成场景和字体截图。掌机解包后可从调试目录选择模式。 [设备部署手册](../../docs/device.md#运行测试与探针)
 
@@ -23,4 +23,4 @@ R36S_GLES_PROBE_BENCH_FRAMES=120 "$probe" --probe pipeline
 
 两个基准均用 `R36S_GLES_PROBE_BENCH_FRAMES` 设置每个场景的采样帧数。`pipeline` 每组预热 16 帧，每帧绘制后调用 `glFinish`，计时包含 2D 合成和文字提交。该模式不翻页，输出渲染耗时。 [Mali-G31 实测](../../docs/hardware.md)
 
-基准默认每个场景采样 60 帧，字形样本使用运行时加载的 font.ttf。 [字体说明](../../runtime/assets/fonts/README.md) · [硬件基线](../../docs/hardware.md)
+基准默认每个场景采样 60 帧，字形样本默认使用系统简中字体。 [字体说明](../../runtime/assets/fonts/README.md) · [硬件基线](../../docs/hardware.md)

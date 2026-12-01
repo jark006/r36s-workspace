@@ -1,4 +1,4 @@
-add_library(r36s-font STATIC src/font.cpp)
+add_library(r36s-font STATIC src/font.cpp src/sdl_font.cpp)
 target_include_directories(r36s-font PUBLIC src)
 target_include_directories(r36s-font SYSTEM PRIVATE ../third_party/vendor/stb)
 target_link_libraries(r36s-font PRIVATE SDL2::SDL2 m)
@@ -20,7 +20,6 @@ add_library(r36s-runtime STATIC
 r36s_compile(r36s-runtime)
 target_include_directories(r36s-runtime PUBLIC include)
 target_link_libraries(r36s-runtime PUBLIC SDL2::SDL2 m PRIVATE r36s-font)
-set(R36S_UI_FONT_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/font.ttf" PARENT_SCOPE)
 
 if(R36S_VULKAN_PROBE OR R36S_VULKAN_DEMO)
   find_path(R36S_VULKAN_INCLUDE_DIR vulkan/vulkan.h REQUIRED NO_CMAKE_FIND_ROOT_PATH)
@@ -34,8 +33,6 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
   add_executable(r36s-runtime-selftest tests/selftest.cpp)
   r36s_compile(r36s-runtime-selftest)
   target_link_libraries(r36s-runtime-selftest PRIVATE r36s-runtime r36s-font)
-  target_compile_definitions(r36s-runtime-selftest PRIVATE
-    R36S_RUNTIME_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
   add_test(NAME r36s-runtime COMMAND r36s-runtime-selftest)
   set_tests_properties(r36s-runtime PROPERTIES TIMEOUT 15)
 endif()

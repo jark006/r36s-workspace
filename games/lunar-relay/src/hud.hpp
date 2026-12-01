@@ -1,14 +1,14 @@
 #ifndef LUNAR_RELAY_HUD_HPP
 #define LUNAR_RELAY_HUD_HPP
 
-#include "font.hpp"
+#include "sdl_font.hpp"
 #include "game.hpp"
 
 namespace lunar {
 
 class Hud {
 public:
-    explicit Hud(SDL_Renderer &renderer) : renderer_(renderer) {}
+    explicit Hud(SDL_Renderer &renderer) : renderer_(renderer), font_(renderer) {}
     bool open();
     void draw(const Game &game, double fps) const;
 
@@ -20,8 +20,7 @@ private:
     void mission(const Game &game) const;
 
     SDL_Renderer &renderer_;
-    mutable r36s::Font font_;
-    r36s::SdlPtr<SDL_Texture, SDL_DestroyTexture> atlas_;
+    r36s::SdlFont font_;
 };
 
 } // namespace lunar

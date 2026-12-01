@@ -1,7 +1,7 @@
 /*
  * R36S GLES capability probe.
  *
- * Two modes share one 2D pipeline (textured batch and TrueType text):
+ * Two modes share one 2D pipeline (textured batch and font glyphs):
  *
  *   --probe text   renders a 640x480 UI sample with ASCII and 16 px CJK text,
  *                  a screenshot is the acceptance artifact.
@@ -781,7 +781,7 @@ int probe_run(bool bench, const char *font_argument)
         fprintf(stderr, "font: %s\n", SDL_GetError());
         return 1;
     }
-    printf("font: TrueType, 16 px line=%d baseline=%d\n",
+    printf("font: 16 px line=%d baseline=%d\n",
            probe.font.line_height(16), probe.font.baseline(16));
 
     if (!program_create(&probe.gl, &probe.program)) {

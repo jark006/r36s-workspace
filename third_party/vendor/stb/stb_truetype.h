@@ -1303,17 +1303,24 @@ static int stbtt__isfont(stbtt_uint8 *font)
 }
 
 // @OPTIMIZE: binary search
-static stbtt_uint32 stbtt__find_table(stbtt_uint8 *data, stbtt_uint32 fontstart, const char *tag)
+static stbtt_uint32 stbtt__find_table_with_length(stbtt_uint8 *data, stbtt_uint32 fontstart, const char *tag, stbtt_uint32 *length)
 {
    stbtt_int32 num_tables = ttUSHORT(data+fontstart+4);
    stbtt_uint32 tabledir = fontstart + 12;
    stbtt_int32 i;
    for (i=0; i < num_tables; ++i) {
       stbtt_uint32 loc = tabledir + 16*i;
-      if (stbtt_tag(data+loc+0, tag))
+      if (stbtt_tag(data+loc+0, tag)) {
+         if (length) *length = ttULONG(data+loc+12);
          return ttULONG(data+loc+8);
+      }
    }
    return 0;
+}
+
+static stbtt_uint32 stbtt__find_table(stbtt_uint8 *data, stbtt_uint32 fontstart, const char *tag)
+{
+   return stbtt__find_table_with_length(data, fontstart, tag, NULL);
 }
 
 static int stbtt_GetFontOffsetForIndex_internal(unsigned char *font_collection, int index)
@@ -1407,16 +1414,15 @@ static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, in
       // initialization for CFF / Type2 fonts (OTF)
       stbtt__buf b, topdict, topdictidx;
       stbtt_uint32 cstype = 2, charstrings = 0, fdarrayoff = 0, fdselectoff = 0;
-      stbtt_uint32 cff;
+      stbtt_uint32 cff, cff_length;
 
-      cff = stbtt__find_table(data, fontstart, "CFF ");
-      if (!cff) return 0;
+      cff = stbtt__find_table_with_length(data, fontstart, "CFF ", &cff_length);
+      if (!cff || cff_length < 4 || cff_length >= 0x40000000) return 0;
 
       info->fontdicts = stbtt__new_buf(NULL, 0);
       info->fdselect = stbtt__new_buf(NULL, 0);
 
-      // @TODO this should use size from table (not 512MB)
-      info->cff = stbtt__new_buf(data+cff, 512*1024*1024);
+      info->cff = stbtt__new_buf(data+cff, cff_length);
       b = info->cff;
 
       // read the header

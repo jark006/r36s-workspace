@@ -452,7 +452,7 @@ void dim(Gfx &gfx)
 void title(Gfx &gfx, const Game &game)
 {
     panel(gfx, 83, 17, 474, 142);
-    gfx.text_centered(320, 27, 2.13f, ink, "山间邮局");
+    gfx.text_centered(320, 21, 2.13f, ink, "山间邮局");
     gfx.rect(134, 89, 137, 1, line);
     gfx.rect(368, 89, 137, 1, line);
     envelope_icon(gfx, 308, 82, 1, rust, cream);
@@ -561,7 +561,7 @@ void pause_menu(Gfx &gfx, const Game &game)
         const float y = (restart ? 207 : 168) + index * 42;
         const bool selected = static_cast<int>(index) == game.choice;
         gfx.rect(173, y, 294, 34, selected ? ink : paper);
-        gfx.text_centered(320, y + 4, 0.98f, selected ? cream : ink, entries[index]);
+        gfx.text_centered(320, y, 0.98f, selected ? cream : ink, entries[index]);
     }
     button(gfx, 193, 351, "A", "确定", true);
     button(gfx, 362, 351, "B", "返回", true);

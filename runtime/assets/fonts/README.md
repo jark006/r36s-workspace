@@ -1,7 +1,13 @@
-# 工作区公共 UI 字体
+# 系统 UI 字体
 
-游戏统一使用 `font.ttf` 渲染文字，大小为 15,515,760 字节，SHA-256 为 `2f2cee5fbb2403df352ca2005247f6c4faa70f3086ebd31b6c62308b5f2f9865`。
+运行时调用 `fc-match` 选择覆盖简中和 ASCII 的无衬线字体。当前 R36S 使用 Noto Sans CJK SC Regular。Ubuntu 主机可用 `fontconfig` 和 `fonts-noto-cjk` 提供同一字体。
 
-GLES 游戏、月面中继站的 SDL HUD 和文字诊断在运行时读取随包 TTF，用 stb_truetype 按显示字号栅格化字形，结果仅缓存在内存中。设备无需安装系统字体或 SDL_ttf。
+GLES、SDL 界面和文字诊断共用 stb_truetype，支持具有 TrueType 或 CFF 轮廓的单字体与 TTC 集合。字形按显示字号栅格化并缓存在内存中。
 
-`r36s_program` 为游戏和 GLES 诊断自动附带完整 TTF。
+可用 `R36S_FONT_PATH` 指定可信的本地字体，同时用 `R36S_FONT_INDEX` 指定 TTC 字面索引，默认 0。当前 R36S 的 CJK 字体可这样显式选用。
+
+```sh
+R36S_FONT_PATH=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc \
+R36S_FONT_INDEX=2 \
+build/host/bin/r36s-mountain-post/r36s-mountain-post
+```

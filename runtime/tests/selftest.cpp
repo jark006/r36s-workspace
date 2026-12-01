@@ -120,8 +120,9 @@ static void test_input()
 static void test_font()
 {
     r36s::Font font;
-    if (!font.open(R36S_RUNTIME_ASSET_DIR "/fonts/font.ttf")) {
-        check(false, "load bundled TrueType");
+    if (!font.open()) {
+        std::fprintf(stderr, "%s\n", SDL_GetError());
+        check(false, "load system font");
         return;
     }
     int uploads = 0;
@@ -131,7 +132,7 @@ static void test_font()
         ++uploads;
         check(rgba.size() == static_cast<std::size_t>(glyph.w * glyph.h * 4) &&
               std::ranges::any_of(rgba, [](std::uint8_t value) { return value == 0; }),
-              "padded TrueType glyph upload");
+              "padded glyph upload");
     };
     const auto place = [&](const r36s::FontGlyph &glyph, float, float) {
         ++placements;
@@ -143,9 +144,9 @@ static void test_font()
     check(uploads == 2 && placements == 4, "reuse glyph cache by size");
     font.draw("A 中", 47, 0, 0, upload, place);
     check(uploads == 4 && placements == 6 && cjk_height > small_height * 2,
-          "large titles render from the TrueType outline");
-    check(font.text_width("废铁磁暴", 47) == 188 && font.baseline(17) <= font.line_height(17),
-          "measure actual TrueType pixel size");
+          "large titles render from the font outline");
+    check(font.text_width("废铁磁暴", 47) > font.text_width("废铁磁暴", 17) &&
+          font.baseline(17) <= font.line_height(17), "measure actual pixel size");
 
     std::string_view cursor = "\xE4\xB8\xAD";
     check(r36s::next_codepoint(cursor) == 0x4E2Du, "utf8 cjk");

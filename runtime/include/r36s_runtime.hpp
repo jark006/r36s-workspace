@@ -187,7 +187,7 @@ public:
     Gfx(const Gfx &) = delete;
     Gfx &operator=(const Gfx &) = delete;
 
-    /* Loads a TrueType face from font_path, $R36S_FONT_PATH or the bundled TTF.
+    /* Uses the system font unless font_path or $R36S_FONT_PATH is provided.
      * Text scales multiply the base pixel size before rasterization. */
     bool init(const Display *display, const char *font_path, int font_size = 17);
     void shutdown();
