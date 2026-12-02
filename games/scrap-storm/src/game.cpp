@@ -291,15 +291,11 @@ void damage(const Game &game, Enemy &enemy, float amount)
     enemy.flash = 0.10f;
 }
 
-float weapon_power(const Game &game)
-{
-    return 0.45f + 0.55f * condition_ratio(game, Part::Weapon);
-}
-
 void pulse(Game &game, Events &events)
 {
     const float radius = pulse_radius(game);
-    const float power = (4 + 2 * game.ranks[index(Upgrade::Amplifier)]) * weapon_power(game);
+    const float power = (4 + 2 * game.ranks[index(Upgrade::Amplifier)]) *
+        (0.45f + 0.55f * condition_ratio(game, Part::Weapon));
     game.pulse_cooldown = pulse_period(game);
     game.pulse_origin = game.player;
     game.pulse_effect = pulse_duration;
@@ -320,16 +316,19 @@ void pulse(Game &game, Events &events)
 void orbit_attack(Game &game, Vec previous, float previous_angle)
 {
     const int count = blade_count(game);
-    const float power = (1 + game.ranks[index(Upgrade::Edge)]) * weapon_power(game);
+    const float power = 1 + game.ranks[index(Upgrade::Edge)];
+    const float scale = blade_radius_scale(game);
+    const float reach = blade_radius(count - 1) * scale + std::sqrt(distance_sq(previous, game.player));
     std::array<Vec, max_blades> from{}, to{};
     for (int blade = 0; blade < count; ++blade) {
-        from[blade] = previous + blade_offset(blade, previous_angle);
-        to[blade] = game.player + blade_offset(blade, game.angle);
+        // Apply the current radius at both endpoints so a radius change does not sweep the gap.
+        from[blade] = previous + blade_offset(blade, previous_angle, scale);
+        to[blade] = game.player + blade_offset(blade, game.blade_angle, scale);
     }
     for (auto &enemy : game.enemies) {
         const float radius = enemy_specs[index(enemy.type)].radius + 8;
         if (enemy.entry > 0 || enemy.orbit_guard > 0 || enemy.health <= 0 ||
-            !within(enemy.p, game.player, 70 + radius)) {
+            !within(enemy.p, game.player, reach + radius)) {
             continue;
         }
         for (int blade = 0; blade < count; ++blade) {
@@ -342,7 +341,7 @@ void orbit_attack(Game &game, Vec previous, float previous_angle)
     }
 }
 
-void repair_parts(Game &game, float amount)
+void repair_parts(Game &game, int amount)
 {
     for (std::size_t i = 0; i < game.condition.size(); ++i) {
         game.condition[i] = std::min(game.condition[i] + amount, condition_limit(game, static_cast<Part>(i)));
@@ -352,6 +351,7 @@ void repair_parts(Game &game, float amount)
 void advance_round(Game &game, Events &events)
 {
     ++game.round;
+    game.blades_clockwise = !game.blades_clockwise;
     constexpr unsigned paints = 4;
     constexpr unsigned raids = 3;
     game.paint = static_cast<Paint>((index(game.paint) + 1 + random(game.rng) % (paints - 1)) % paints);
@@ -499,7 +499,7 @@ void player_hit(Game &game, Vec origin, Events &events)
     if (chassis > 1) {
         eligible[count++] = Part::Chassis;
     }
-    if (full_weapon_available(game) || game.boosts[index(Supply::Cannon)].life > 0) {
+    if (blade_count(game) > 1 || game.boosts[index(Supply::Cannon)].life > 0) {
         eligible[count++] = Part::Weapon;
     }
     if (game.condition[index(Part::Equipment)] > 0 || game.boosts[index(Supply::Ally)].life > 0) {
@@ -513,7 +513,7 @@ void player_hit(Game &game, Vec origin, Events &events)
         auto &condition = game.condition[index(part)];
         const float minimum = part == Part::Equipment ? 0.0f : 1.0f;
         if (condition > minimum) {
-            const float impact = 1 + 0.27f * difficulty(game);
+            const float impact = part == Part::Weapon ? 1.0f : 1 + 0.27f * difficulty(game);
             condition = std::max(minimum, condition - impact);
         } else {
             const auto temporary = part == Part::Weapon ? Supply::Cannon : Supply::Ally;
@@ -587,6 +587,7 @@ void offer_upgrades(Game &game)
 void collect(Game &game, Events &events)
 {
     const float range = magnet_radius(game);
+    const int previous_scrap = game.scrap;
     std::erase_if(game.salvage, [&](Salvage &piece) {
         const Vec offset = game.player - piece.p;
         if (length_sq(offset) > range * range) {
@@ -602,6 +603,9 @@ void collect(Game &game, Events &events)
         ++events.pickups;
         return true;
     });
+    if (game.scrap != previous_scrap) {
+        game.condition[index(Part::Weapon)] += blade_capacity(game.scrap) - blade_capacity(previous_scrap);
+    }
     if (game.credit >= next_level(game)) {
         offer_upgrades(game);
     }
@@ -737,7 +741,7 @@ void tick(Game &game, Controls controls, Events &events)
     });
 
     const Vec previous = game.player;
-    const float old_angle = game.angle;
+    const float old_angle = game.blade_angle;
     if (length_sq(controls.move) > 1) {
         controls.move = unit(controls.move);
     }
@@ -748,12 +752,17 @@ void tick(Game &game, Controls controls, Events &events)
         (0.74f + 0.26f * condition_ratio(game, Part::Chassis));
     game.player = in_yard(previous + (controls.move * speed + game.recoil) * step, player_radius);
     game.recoil = game.recoil * (1 - 10 * step);
-    game.angle = std::fmod(game.angle + 2.92f * (1 + 0.18f * game.ranks[index(Upgrade::Rotor)]) * step, tau);
 
     arrivals(game, events);
     move_enemies(game);
     update_supplies(game, events);
-    if (controls.pulse && game.pulse_cooldown == 0 && full_weapon_available(game)) {
+    const float rotation = 2.92f * (1 + 0.18f * game.ranks[index(Upgrade::Rotor)]) * step;
+    const float orbit_rotation = game.blades_clockwise ? rotation : -rotation;
+    const float blade_rotation = wide_orbit_active(game) ? orbit_rotation * 0.5f : orbit_rotation;
+    game.blade_angle = std::fmod(old_angle + blade_rotation, tau);
+    game.ally_angle = std::fmod(game.ally_angle - orbit_rotation, tau);
+    game.support_angle = std::fmod(game.support_angle + rotation, tau);
+    if (controls.pulse && game.pulse_cooldown == 0 && pulse_available(game)) {
         pulse(game, events);
     }
     orbit_attack(game, previous, old_angle);
@@ -780,24 +789,21 @@ Vec camera_origin(Vec player)
 
 Vec ally_position(const Game &game)
 {
-    return in_yard(game.player + dir(-game.angle) * 65, 10);
+    return in_yard(game.player + dir(game.ally_angle) * 65, 10);
 }
 
-int blade_count(const Game &game)
+int blade_capacity(int scrap)
 {
-    if (!full_weapon_available(game)) {
-        return 1;
-    }
     constexpr std::array thresholds{0, 4, 12, 25, 43, 66, 96, 130};
     static_assert(thresholds.size() == max_blades);
-    return static_cast<int>(std::upper_bound(thresholds.begin(), thresholds.end(), game.scrap) - thresholds.begin());
+    return static_cast<int>(std::upper_bound(thresholds.begin(), thresholds.end(), scrap) - thresholds.begin());
 }
 
-Vec blade_offset(int blade, float angle)
+Vec blade_offset(int blade, float angle, float scale)
 {
     // Add blades into the gaps so earning a piece never teleports existing blades.
     constexpr std::array offsets{0.0f, 0.5f, 0.25f, 0.75f, 0.125f, 0.625f, 0.375f, 0.875f};
-    return dir(angle + offsets[blade] * tau) * (blade < 4 ? 37.0f : 54.0f);
+    return dir(angle + offsets[blade] * tau) * (blade_radius(blade) * scale);
 }
 
 void start_run(Game &game, std::uint32_t seed)
@@ -806,6 +812,9 @@ void start_run(Game &game, std::uint32_t seed)
     next.screen = GameScreen::Play;
     next.best = game.best;
     next.rng = seed == 0 ? 1 : seed;
+    // Choose the opening direction without advancing the spawn and supply sequence.
+    auto direction_seed = next.rng;
+    next.blades_clockwise = (random(direction_seed) & 1u) != 0;
     next.effects_rng = next.rng ^ 0xa2b94f45u;
     if (next.effects_rng == 0) {
         next.effects_rng = 1;
@@ -873,7 +882,8 @@ bool debug_state(Game &game, std::string_view state)
         return true;
     }
     if (state != "play" && state != "pause" && state != "upgrade" && state != "boss" &&
-        state != "over" && state != "round" && state != "supply" && state != "edge" && state != "last-blade") {
+        state != "over" && state != "round" && state != "supply" && state != "edge" &&
+        state != "last-blade" && state != "wide-orbit") {
         return false;
     }
     start_run(game, 731);
@@ -888,14 +898,15 @@ bool debug_state(Game &game, std::string_view state)
     game.supply_in = 10;
     game.score = 860;
     game.kills = 57;
-    game.condition = {4.0f, 2.0f, 1.0f};
     game.scrap = 57;
+    game.condition = {4.0f, static_cast<float>(blade_capacity(game.scrap)), 1.0f};
     game.credit = 13;
     game.level = 5;
     game.ranks[index(Upgrade::Rotor)] = 2;
     game.ranks[index(Upgrade::Edge)] = 2;
     game.ranks[index(Upgrade::Magnet)] = 1;
-    game.angle = 0.28f;
+    game.blade_angle = game.support_angle = 0.28f;
+    game.ally_angle = -game.support_angle;
     game.player = center + Vec{9, 3};
     if (state == "edge") {
         game.player = {right - 32, bottom - 92};
@@ -907,12 +918,15 @@ bool debug_state(Game &game, std::string_view state)
         game.round_notice = 2.4f;
     }
     if (state == "supply") {
-        game.supply = SupplyDrop{game.player + Vec{111, -59}, Supply::Cannon, 13};
+        game.supply = SupplyDrop{game.player + Vec{111, -59}, Supply::WideOrbit, 13};
         game.boosts[index(Supply::Shield)].life = supply_duration[index(Supply::Shield)];
         game.boosts[index(Supply::Ally)].life = supply_duration[index(Supply::Ally)];
         game.boosts[index(Supply::Ally)].fire_in = 1;
         game.damage_notice = 1.55f;
         game.damaged_part = Part::Equipment;
+    }
+    if (state == "wide-orbit") {
+        game.supply = SupplyDrop{game.player, Supply::WideOrbit, 13};
     }
     if (state == "boss") {
         game.boss_spawned = true;

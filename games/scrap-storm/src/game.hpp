@@ -44,14 +44,14 @@ inline constexpr Vec center{(left + right) / 2, (top + bottom) / 2};
 enum class EnemyType { Drone, Ram, Sentry, Boss };
 enum class Upgrade { Edge, Rotor, Magnet, Capacitor, Amplifier, Treads, Hull, Repair };
 enum class Part { Chassis, Weapon, Equipment };
-enum class Supply { Cannon, Shield, Ally };
+enum class Supply { Cannon, Shield, Ally, WideOrbit };
 enum class Raid { Mixed, Rush, Barrage };
 enum class Paint { Factory, Foundry, Salvaged, Patrol };
 
 inline constexpr std::array part_names{"机体", "武器", "装备"};
-inline constexpr std::array supply_names{"电弧炮", "防护罩", "帮手机"};
-inline constexpr std::array supply_duration{12.0f, 7.0f, 18.0f};
-inline constexpr std::array base_condition{6.0f, 3.0f, 3.0f};
+inline constexpr std::array supply_names{"电弧炮", "防护罩", "僚机", "扩轨器"};
+inline constexpr std::array supply_duration{12.0f, 7.0f, 18.0f, 10.0f};
+inline constexpr std::array base_condition{6.0f, 1.0f, 3.0f};
 
 struct UpgradeInfo {
     std::string_view name;
@@ -60,8 +60,8 @@ struct UpgradeInfo {
 };
 
 inline constexpr std::array upgrades{
-    UpgradeInfo{"合金刀口", "每块废铁的伤害 +1", 4},
-    UpgradeInfo{"高速转子", "废铁转速 +18%", 4},
+    UpgradeInfo{"合金刀口", "每片刀片的伤害 +1", 4},
+    UpgradeInfo{"高速转子", "刀片转速 +18%", 4},
     UpgradeInfo{"强磁线圈", "吸取废铁的范围 +24", 3},
     UpgradeInfo{"快充电容", "磁暴充能时间缩短 0.7 秒", 4},
     UpgradeInfo{"增压线圈", "磁暴范围 +16，伤害 +2", 3},
@@ -114,6 +114,7 @@ struct Game {
     bool confirm_ready{};
     bool pulse_queued{};
     bool boss_spawned{};
+    bool blades_clockwise{true};
     std::uint32_t rng{1};
     std::uint32_t effects_rng{1};
     int best{};
@@ -133,7 +134,9 @@ struct Game {
     Vec pulse_origin{};
     float elapsed{};
     float carry{};
-    float angle{};
+    float blade_angle{};
+    float ally_angle{};
+    float support_angle{};
     float spawn_in{0.55f};
     float supply_in{19.0f};
     float invulnerable{};
@@ -177,8 +180,14 @@ template<typename Enum> constexpr std::size_t index(Enum value)
     return static_cast<std::size_t>(value);
 }
 
+int blade_capacity(int scrap);
+inline int blade_count(const Game &game) { return static_cast<int>(game.condition[index(Part::Weapon)]); }
+
 inline float condition_limit(const Game &game, Part part)
 {
+    if (part == Part::Weapon) {
+        return blade_capacity(game.scrap);
+    }
     return base_condition[index(part)] + (part == Part::Chassis ? game.ranks[index(Upgrade::Hull)] : 0);
 }
 
@@ -187,7 +196,7 @@ inline float condition_ratio(const Game &game, Part part)
     return game.condition[index(part)] / condition_limit(game, part);
 }
 
-inline bool full_weapon_available(const Game &game) { return game.condition[index(Part::Weapon)] > 1; }
+inline bool pulse_available(const Game &game) { return blade_count(game) > 1 || blade_capacity(game.scrap) == 1; }
 
 inline int next_level(const Game &game) { return 6 + game.level * 4; }
 inline float pulse_radius(const Game &game) { return 84.0f + game.ranks[index(Upgrade::Amplifier)] * 16.0f; }
@@ -205,8 +214,13 @@ inline float magnet_radius(const Game &game)
         (0.65f + 0.35f * condition_ratio(game, Part::Equipment));
 }
 
-int blade_count(const Game &game);
-Vec blade_offset(int blade, float angle);
+inline constexpr float blade_radius(int blade) { return blade < 4 ? 37.0f : 54.0f; }
+inline bool wide_orbit_active(const Game &game)
+{
+    return game.boosts[index(Supply::WideOrbit)].life > 0;
+}
+inline float blade_radius_scale(const Game &game) { return wide_orbit_active(game) ? 1.5f : 1.0f; }
+Vec blade_offset(int blade, float angle, float scale = 1);
 float length_sq(Vec v);
 Vec camera_origin(Vec player);
 Vec ally_position(const Game &game);

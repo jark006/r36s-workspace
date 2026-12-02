@@ -24,7 +24,7 @@ constexpr Color red{1.0f, 0.29f, 0.33f, 1};
 constexpr Color bone{0.91f, 0.81f, 0.58f, 1};
 constexpr Color blue{0.35f, 0.72f, 1.0f, 1};
 constexpr Color violet{0.77f, 0.57f, 1.0f, 1};
-constexpr std::array supply_colors{violet, blue, mint};
+constexpr std::array supply_colors{violet, blue, mint, gold};
 constexpr std::array raid_names{"混合编队", "冲撞编队", "炮台编队"};
 
 Color alpha(Color color, float opacity)
@@ -307,6 +307,15 @@ void draw_supply(Gfx &gfx, const SupplyDrop &drop, float elapsed)
     case Supply::Ally:
         draw_cart(gfx, p, -tau / 8, 0.48f, opacity);
         break;
+    case Supply::WideOrbit:
+        for (const float side : {-1.0f, 1.0f}) {
+            const Vec tip = p + Vec{10 * side, 0};
+            const Color arrow = alpha(color, opacity);
+            line(gfx, p + Vec{2 * side, 0}, tip, 2, arrow);
+            line(gfx, tip, p + Vec{6 * side, -4}, 2, arrow);
+            line(gfx, tip, p + Vec{6 * side, 4}, 2, arrow);
+        }
+        break;
     }
 }
 
@@ -320,11 +329,13 @@ void draw_fight(const Game &game, Gfx &gfx, Vec origin)
     if (game.supply && visible(origin, game.supply->p, 30)) {
         draw_supply(gfx, *game.supply, game.elapsed);
     }
-    const bool ready = full_weapon_available(game) && game.pulse_cooldown <= 0;
+    const bool ready = pulse_available(game) && game.pulse_cooldown <= 0;
     const int count = blade_count(game);
-    ring(gfx, game.player, 37, 1.4f, alpha(mint, ready ? 0.45f : 0.28f), 24, game.angle, 0.73f);
+    const float orbit_scale = blade_radius_scale(game);
+    ring(gfx, game.player, blade_radius(0) * orbit_scale, 1.4f, alpha(mint, ready ? 0.45f : 0.28f),
+         24, game.blade_angle, 0.73f);
     if (count > 4) {
-        ring(gfx, game.player, 54, 1, alpha(gold, 0.29f), 28, -game.angle, 0.52f);
+        ring(gfx, game.player, blade_radius(4) * orbit_scale, 1, alpha(gold, 0.29f), 28, -game.blade_angle, 0.52f);
     }
     for (const auto &enemy : game.enemies) {
         if (visible(origin, enemy.p, enemy.windup > 0 ? 120 : 50)) {
@@ -348,19 +359,19 @@ void draw_fight(const Game &game, Gfx &gfx, Vec origin)
              28, time * 0.6f, 0.68f);
     }
     for (int i = 0; i < count; ++i) {
-        const Vec piece = blade_offset(i, game.angle);
+        const Vec piece = blade_offset(i, game.blade_angle, orbit_scale);
         draw_blade(gfx, game.player + piece, std::atan2(piece.y, piece.x) + 0.9f, 1);
     }
     const float facing = std::atan2(game.facing.y, game.facing.x);
     const bool flicker = game.invulnerable > 0 && static_cast<int>(game.invulnerable * 20) % 2 == 0;
     draw_cart(gfx, game.player, facing, 1, flicker ? 0.58f : 1.0f);
     if (game.boosts[index(Supply::Shield)].life > 0) {
-        ring(gfx, game.player, 24, 3, alpha(blue, 0.76f), 24, game.angle);
-        ring(gfx, game.player, 29, 1.2f, alpha(blue, 0.50f), 12, -game.angle, 0.63f);
+        ring(gfx, game.player, 24, 3, alpha(blue, 0.76f), 24, game.support_angle);
+        ring(gfx, game.player, 29, 1.2f, alpha(blue, 0.50f), 12, -game.support_angle, 0.63f);
     }
     if (game.boosts[index(Supply::Ally)].life > 0) {
         const Vec ally = ally_position(game);
-        ring(gfx, ally, 14, 1, alpha(mint, 0.58f), 12, game.angle, 0.5f);
+        ring(gfx, ally, 14, 1, alpha(mint, 0.58f), 12, game.support_angle, 0.5f);
         draw_cart(gfx, ally, facing, 0.64f, 1);
     }
     for (std::size_t i = 0; i < game.boosts.size(); ++i) {
@@ -399,8 +410,16 @@ void draw_hud(const Game &game, Gfx &gfx, const r36s::Clock &clock, bool autopla
         const auto condition = static_cast<int>(std::ceil(game.condition[i]));
         std::snprintf(label, sizeof(label), "%s %d", part_names[i], condition);
         gfx.text(x, 8, 0.88f, impacted ? red : muted, label);
-        gfx.rect(x, 39, 57, 8, steel);
-        gfx.rect(x, 39, 57 * ratio, 8, color);
+        if (part == Part::Weapon) {
+            const int capacity = blade_capacity(game.scrap);
+            for (int blade = 0; blade < max_blades; ++blade) {
+                const Color empty = blade < capacity ? steel : panel;
+                gfx.rect(x + blade * 7.25f, 39, 6, 8, blade < condition ? color : empty);
+            }
+        } else {
+            gfx.rect(x, 39, 57, 8, steel);
+            gfx.rect(x, 39, 57 * ratio, 8, color);
+        }
     }
     const int time = static_cast<int>(game.elapsed);
     std::snprintf(label, sizeof(label), "%02d:%02d", time / 60, time % 60);
@@ -418,9 +437,9 @@ void draw_hud(const Game &game, Gfx &gfx, const r36s::Clock &clock, bool autopla
     gfx.text_centered(422, 31, 0.77f, boss == game.enemies.end() ? muted : red,
                       boss == game.enemies.end() ? raid_names[index(game.raid)] : "废场督公");
 
-    const bool pulse_available = full_weapon_available(game);
+    const bool pulse_enabled = pulse_available(game);
     const bool ready = game.pulse_cooldown <= 0;
-    if (!pulse_available) {
+    if (!pulse_enabled) {
         gfx.text_right(622, 7, 1, gold, "磁暴停用");
     } else if (ready) {
         gfx.text_right(622, 7, 1, mint, "A 磁暴就绪");
@@ -429,7 +448,7 @@ void draw_hud(const Game &game, Gfx &gfx, const r36s::Clock &clock, bool autopla
         gfx.text_right(622, 7, 1, muted, label);
     }
     gfx.rect(476, 39, 146, 9, steel);
-    if (pulse_available) {
+    if (pulse_enabled) {
         gfx.rect(476, 39, 146 * std::clamp(1 - game.pulse_cooldown / pulse_period(game), 0.0f, 1.0f),
                  9, ready ? mint : alpha(mint, 0.60f));
     }
@@ -439,7 +458,7 @@ void draw_hud(const Game &game, Gfx &gfx, const r36s::Clock &clock, bool autopla
     gfx.rect(89, 450, 124, 10, steel);
     gfx.rect(89, 450, 124.0f * std::min(1.0f, static_cast<float>(game.credit) / next_level(game)),
              10, mint);
-    std::snprintf(label, sizeof(label), "废铁 %d   刀片 %d", game.scrap, blade_count(game));
+    std::snprintf(label, sizeof(label), "废铁 %d", game.scrap);
     gfx.text_centered(329, 440, 1, gold, label);
     if (autoplay) {
         gfx.text_right(551, 441, 0.86f, muted, "自动演示");

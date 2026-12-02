@@ -1,6 +1,7 @@
 #include "game.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace scrap {
@@ -69,7 +70,7 @@ bool menu_and_combat()
         return false;
     }
 
-    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(0, game.angle), 1));
+    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(0, game.blade_angle), 1));
     if (!check(update(game, {}, frame, false).kills == 1 && game.score == 20,
                "orbiting blade attacks without input")) {
         return false;
@@ -155,6 +156,7 @@ bool damage_and_supplies()
 
     start_run(game, 1);
     game.round = 30;
+    game.scrap = 12;
     game.condition = {1.5f, 3, 3};
     game.rng = 1u << 3;
     const auto heavy = take_hit(game);
@@ -166,6 +168,7 @@ bool damage_and_supplies()
         Vec{left + player_radius, top + player_radius}, Vec{right - player_radius, top + player_radius},
         Vec{left + player_radius, bottom - player_radius}, Vec{right - player_radius, bottom - player_radius},
     };
+    std::array<bool, supply_names.size()> dropped{};
     for (const Vec corner : corners) {
         for (std::uint32_t seed = 1; seed <= 32; ++seed) {
             start_run(game, seed * 0x9e3779b9u);
@@ -179,36 +182,80 @@ bool damage_and_supplies()
                        "corner supplies stay visible and beyond immediate pickup distance")) {
                 return false;
             }
+            dropped[index(game.supply->type)] = true;
         }
     }
-    return true;
+    return check(std::ranges::find(dropped, false) == dropped.end(), "every supply type can drop at random");
+}
+
+bool wide_orbit_supply()
+{
+    Game game;
+    start_run(game, 731);
+    game.spawn_in = 30;
+    game.scrap = 130;
+    game.condition[index(Part::Weapon)] = max_blades;
+    game.ranks[index(Upgrade::Rotor)] = 2;
+    update(game, {}, frame, false);
+    const float normal_turn = game.blade_angle;
+    const float ally_angle = game.ally_angle;
+    const float previous_angle = game.blade_angle;
+    game.supply = SupplyDrop{game.player, Supply::WideOrbit, 5};
+    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(0, previous_angle) * 1.5f, 1));
+    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(4, previous_angle) * 1.5f, 1));
+    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(4, previous_angle) * 2, 1));
+    const auto pickup = update(game, {}, frame, false);
+    auto &boost = game.boosts[index(Supply::WideOrbit)];
+    if (!check(pickup.supplied && pickup.kills == 2 && game.enemies.front().health == 1 &&
+               boost.life > 10 - frame && boost.life <= 10 && blade_radius_scale(game) == 1.5f &&
+               std::abs(game.blade_angle - previous_angle - normal_turn / 2) < 0.0001f &&
+               std::abs(game.ally_angle - ally_angle + normal_turn) < 0.0001f &&
+               std::abs(game.support_angle - 2 * std::abs(normal_turn)) < 0.0001f,
+               "wide orbit halves blade speed, leaves ally speed intact, and hits on both expanded circles")) {
+        return false;
+    }
+
+    boost.life = frame / 2;
+    const float boosted_angle = game.blade_angle;
+    game.enemies.front().p = game.player + blade_offset(4, boosted_angle) * 1.5f;
+    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(4, boosted_angle), 1));
+    const auto expired = update(game, {}, frame, false);
+    return check(boost.life == 0 && expired.kills == 1 && game.enemies.front().health == 1 &&
+                 std::abs(game.blade_angle - boosted_angle - normal_turn) < 0.0001f,
+                 "wide orbit expiry restores normal radius and speed without a radial hit");
 }
 
 bool last_blade()
 {
     Game game;
     start_run(game, 19);
-    game.condition = {1, 2, 0};
+    game.condition = {1, max_blades, 0};
     game.spawn_in = 30;
     game.scrap = 130;
+    game.round = 30;
     game.ranks[index(Upgrade::Edge)] = 1;
-    if (!check(blade_count(game) == max_blades, "working weapon exposes all earned blades")) {
-        return false;
-    }
-    const auto hit = take_hit(game);
-    if (!check(hit.hit && !hit.ended && game.damaged_part == Part::Weapon &&
-               game.condition == std::array{1.0f, 1.0f, 0.0f} && blade_count(game) == 1,
-               "the weapon absorbs the hit and keeps one blade at its minimum")) {
-        return false;
+    game.ranks[index(Upgrade::Rotor)] = 2;
+    update(game, {}, frame, false);
+    const float normal_turn = game.blade_angle;
+    for (int blades = max_blades - 1; blades >= 1; --blades) {
+        const float previous_angle = game.blade_angle;
+        const auto hit = take_hit(game);
+        if (!check(hit.hit && !hit.ended && game.damaged_part == Part::Weapon &&
+                   game.condition[index(Part::Weapon)] == blades && blade_count(game) == blades &&
+                   std::abs(game.blade_angle - previous_angle - normal_turn) < 0.0001f,
+                   "weapon hits remove exactly one blade at a time and leave rotation speed intact")) {
+            return false;
+        }
     }
 
-    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(0, game.angle), 1));
-    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(1, game.angle), 1));
+    game.round = 1;
+    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(0, game.blade_angle), 2));
+    game.enemies.push_back(enemy(EnemyType::Drone, game.player + blade_offset(1, game.blade_angle), 1));
     game.bolts.push_back({game.player + Vec{0, 60}, {}});
     const auto fired = update(game, press(Action::Confirm), frame, false);
     if (!check(!fired.pulse && fired.kills == 1 && game.enemies.size() == 1 &&
                game.enemies.front().health == 1 && game.bolts.size() == 1 && game.salvage.size() == 1,
-               "only the remaining blade attacks and winning a kill still yields salvage")) {
+               "the last blade keeps its full upgraded damage and still yields salvage")) {
         return false;
     }
 
@@ -225,8 +272,18 @@ bool last_blade()
     update(game, {}, frame, false);
     const auto repaired = update(game, press(Action::Confirm), frame, false);
     const auto restored = update(game, press(Action::Confirm), frame, false);
-    if (!check(repaired.upgrade && blade_count(game) == max_blades && restored.pulse,
-               "repair restores the earned blades and magnetic pulse")) {
+    if (!check(repaired.upgrade && blade_count(game) == 3 && restored.pulse,
+               "repair restores two blades and magnetic pulse")) {
+        return false;
+    }
+
+    start_run(game, 19);
+    game.scrap = 4;
+    game.salvage.push_back({game.player, 8});
+    const auto unlocked = update(game, {}, frame, false);
+    if (!check(unlocked.pickups == 1 && game.scrap == 12 && blade_count(game) == 2 &&
+               condition_limit(game, Part::Weapon) == 3,
+               "a newly unlocked blade is added while the previously lost blade still needs repair")) {
         return false;
     }
     start_run(game, 19);
@@ -241,7 +298,20 @@ bool last_blade()
 bool endless_rounds()
 {
     Game game;
+    start_run(game, 1);
+    update(game, {}, frame, false);
+    const float clockwise_turn = game.blade_angle;
+    const bool ally_moves_counterclockwise = ally_position(game).y < game.player.y;
+    start_run(game, 2);
+    update(game, {}, frame, false);
+    if (!check(clockwise_turn > 0 && std::abs(game.blade_angle + clockwise_turn) < 0.0001f &&
+               ally_moves_counterclockwise && ally_position(game).y > game.player.y,
+               "the opening seed selects either direction and the ally takes the opposite orbit")) {
+        return false;
+    }
+
     start_run(game, 98);
+    const bool first_clockwise = game.blades_clockwise;
     game.elapsed = boss_time - 0.01f;
     const auto arrival = update(game, {}, 0.25f, false);
     auto boss = std::ranges::find(game.enemies, EnemyType::Boss, &Enemy::type);
@@ -253,16 +323,27 @@ bool endless_rounds()
     boss->entry = 0;
     boss->p = game.player + Vec{0, 75};
     boss->health = 1;
-    game.condition[0] = 2;
+    game.scrap = 43;
+    game.condition = {2, 2, 3};
     game.ranks[index(Upgrade::Edge)] = 1;
     game.bolts.push_back({game.player, {}});
     const auto advanced = update(game, press(Action::Confirm), frame, false);
     if (!check(advanced.advanced && !advanced.ended && game.screen == GameScreen::Play &&
                game.round == 2 && game.elapsed < 0.1f && game.enemies.empty() && game.bolts.empty() &&
-               game.score == 1000 && game.best == game.score && game.condition[0] == 4 &&
-               game.ranks[index(Upgrade::Edge)] == 1 &&
+               game.score == 1000 && game.best == game.score && game.condition[0] == 4 && blade_count(game) == 4 &&
+               game.ranks[index(Upgrade::Edge)] == 1 && game.blades_clockwise != first_clockwise &&
                game.paint != Paint::Factory && game.raid != Raid::Mixed,
                "boss defeat opens the next round, repairs parts and preserves progress")) {
+        return false;
+    }
+    const float angle_at_transition = game.blade_angle;
+    const float ally_at_transition = game.ally_angle;
+    update(game, {}, frame, false);
+    const float second_turn = std::remainder(game.blade_angle - angle_at_transition, tau);
+    const float ally_turn = std::remainder(game.ally_angle - ally_at_transition, tau);
+    if (!check(std::abs(second_turn - (first_clockwise ? -clockwise_turn : clockwise_turn)) < 0.0001f &&
+               std::abs(ally_turn + second_turn) < 0.0001f,
+               "after a round transition both orbits reverse from their current angles")) {
         return false;
     }
 
@@ -286,7 +367,8 @@ bool endless_rounds()
     game.pulse_cooldown = 0;
     const auto next = update(game, press(Action::Confirm), frame, false);
     return check(next.advanced && game.round == 3 && game.paint != paint && game.raid != raid &&
-                 game.score >= 2000, "the endless transition repeats with new visuals and enemy composition");
+                 game.score >= 2000 && blade_count(game) == 5 && game.blades_clockwise == first_clockwise,
+                 "a second transition restores blades up to the unlocked capacity and reverses again");
 }
 
 bool camera_and_movement()
@@ -329,8 +411,8 @@ bool autoplay_round()
 
 int self_test()
 {
-    const bool passed = menu_and_combat() & damage_and_supplies() & last_blade() & endless_rounds() &
-                        camera_and_movement() & autoplay_round();
+    const bool passed = menu_and_combat() & damage_and_supplies() & wide_orbit_supply() & last_blade() &
+                        endless_rounds() & camera_and_movement() & autoplay_round();
     if (passed) {
         std::puts("scrap-storm self-test OK");
     }

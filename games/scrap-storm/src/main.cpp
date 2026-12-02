@@ -67,7 +67,7 @@ private:
 void usage(const char *program)
 {
     std::printf("usage: %s [--self-test | --help]\n"
-                "  R36S_DEBUG_STATE=title|help|play|pause|upgrade|boss|over|round|supply|edge|last-blade\n"
+                "  R36S_DEBUG_STATE=title|help|play|pause|upgrade|boss|over|round|supply|edge|last-blade|wide-orbit\n"
                 "  R36S_AUTOPLAY=1  R36S_FRAMES=N  R36S_FIXED_DELTA_MS=N\n"
                 "  R36S_SCREENSHOT=frame.bmp  R36S_AUDIO=0\n", program);
 }
