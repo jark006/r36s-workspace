@@ -4,12 +4,12 @@ Vulkan 1.0 管线用 GLSL 着色器绘制彩色三角形，将 RGBA8 图像拷�
 
 ## 构建与打包
 
-实验目标需显式配置。提供 Vulkan-Headers（例如发行版的 `libvulkan-dev` 头文件）。SDL2 通过现有工具链链接，Vulkan 在运行时加载。主机默认用 `libvulkan.so.1`，掌机默认用固件的 `libmali.so`。
+Vulkan 诊断和其他诊断一样随工作区默认构建。提供 Vulkan-Headers（例如发行版的 `libvulkan-dev` 头文件）；头文件不在系统路径时用 `-DR36S_VULKAN_INCLUDE_DIR` 指定。SDL2 通过现有工具链链接，Vulkan 在运行时加载。主机默认用 `libvulkan.so.1`，掌机默认用固件的 `libmali.so`。
 
 ```sh
-cmake --preset host -DR36S_VULKAN_PROBE=ON
+cmake --preset host
 tools/r36s smoke vulkan-test
-cmake --preset r36s -DR36S_VULKAN_PROBE=ON \
+cmake --preset r36s \
   -DR36S_VULKAN_INCLUDE_DIR=/path/to/Vulkan-Headers/include
 tools/r36s check r36s
 tools/r36s package vulkan-test
@@ -78,7 +78,7 @@ meson setup build/lavapipe-fixed build/mesa-26.3.1 \
 target=src/gallium/targets/lavapipe
 manifest="$target/lvp_devenv_icd.$(uname -m).json"
 ninja -C build/lavapipe-fixed "$target/libvulkan_lvp.so" "$manifest"
-cmake --preset asan -DR36S_VULKAN_PROBE=ON
+cmake --preset asan
 cmake --build --preset asan --target r36s-vulkan-test
 env -u VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING -u LD_PRELOAD -u LSAN_OPTIONS \
   VK_DRIVER_FILES="$PWD/build/lavapipe-fixed/$manifest" ASAN_OPTIONS=detect_leaks=1 \
