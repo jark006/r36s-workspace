@@ -21,7 +21,7 @@ r36s_compile(r36s-runtime)
 target_include_directories(r36s-runtime PUBLIC include)
 target_link_libraries(r36s-runtime PUBLIC SDL2::SDL2 m PRIVATE r36s-font)
 
-if(R36S_VULKAN_PROBE OR R36S_VULKAN_DEMO)
+if(R36S_VULKAN_PROBE OR R36S_LUNAR_RELAY)
   find_path(R36S_VULKAN_INCLUDE_DIR vulkan/vulkan.h REQUIRED NO_CMAKE_FIND_ROOT_PATH)
   add_library(r36s-vulkan STATIC src/vulkan.cpp src/vulkan_display.cpp)
   r36s_compile(r36s-vulkan)
