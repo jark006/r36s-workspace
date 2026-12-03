@@ -20,12 +20,6 @@ option(R36S_THIRD_PARTY "Enable third-party libraries and the media diagnostic" 
 option(R36S_VULKAN_PROBE "Build the experimental Vulkan diagnostic" OFF)
 option(R36S_LUNAR_RELAY "Build the Lunar Relay game" ON)
 
-if(DEFINED R36S_VULKAN_DEMO)
-  message(DEPRECATION "R36S_VULKAN_DEMO is deprecated; use R36S_LUNAR_RELAY")
-  set(R36S_LUNAR_RELAY "${R36S_VULKAN_DEMO}" CACHE BOOL "Build the Lunar Relay game" FORCE)
-  unset(R36S_VULKAN_DEMO CACHE)
-endif()
-
 include(CTest)
 include(cmake/SDL2.cmake)
 include(cmake/Programs.cmake)

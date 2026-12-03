@@ -28,7 +28,7 @@
 
 ## 构建与运行
 
-主机需要 Vulkan-Headers 和 Vulkan 运行时，例如 Ubuntu 的 `libvulkan-dev` 和 `mesa-vulkan-drivers`。在工作区根目录运行以下命令。`R36S_LUNAR_RELAY` 默认开启，没有 Vulkan-Headers 或暂时不构建该游戏时可传 `-DR36S_LUNAR_RELAY=OFF`。旧选项名 `R36S_VULKAN_DEMO` 会在配置时自动迁移。
+主机需要 Vulkan-Headers 和 Vulkan 运行时，例如 Ubuntu 的 `libvulkan-dev` 和 `mesa-vulkan-drivers`。在工作区根目录运行以下命令。`R36S_LUNAR_RELAY` 默认开启，没有 Vulkan-Headers 或暂时不构建该游戏时可传 `-DR36S_LUNAR_RELAY=OFF`。
 
 ```sh
 cmake --preset host
