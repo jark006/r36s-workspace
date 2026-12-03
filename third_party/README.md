@@ -1,6 +1,6 @@
 # 游戏开发库
 
-通过 `R36S_THIRD_PARTY` 启用。CMake 首次配置时下载下表的固定版本并校验 SHA-256。游戏用 `r36s_program(... LIBRARIES ...)` 链接所需目标。
+随工作区默认构建。CMake 首次配置时下载下表的固定版本并校验 SHA-256。游戏用 `r36s_program(... LIBRARIES ...)` 链接所需目标。
 
 | 依赖 | 版本 | CMake 目标 | 用途 |
 | --- | --- | --- | --- |
@@ -17,9 +17,9 @@ OpenCV Mobile 使用上游 Linux x86_64（Ubuntu 22.04）或 AArch64（Debian Bo
 共用字体渲染直接编译仓库内的 stb_truetype v1.26。当前副本用字体目录的表长度限制 CFF 读取范围，保留上游 MIT 与公共领域双许可。SHA-256 为 `94cfe9af5464a8d1cf3dd63ab7e05f7fc9896ecc6e30e20b66c9f9af6f21d31f`。 [上游](https://github.com/nothings/stb) · [源码与许可](vendor/stb/stb_truetype.h)
 
 ```sh
-cmake --preset host -DR36S_THIRD_PARTY=ON
+cmake --preset host
 tools/r36s smoke media-test
-cmake --preset r36s -DR36S_THIRD_PARTY=ON
+cmake --preset r36s
 tools/r36s check r36s
 tools/r36s package media-test
 ```
