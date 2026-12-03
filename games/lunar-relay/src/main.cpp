@@ -1,9 +1,13 @@
+#include "audio.hpp"
 #include "game.hpp"
 #include "hud.hpp"
 #include "scene.hpp"
 
+#include "r36s_save.hpp"
+
 #include <cstdio>
 #include <optional>
+#include <string_view>
 
 namespace {
 
@@ -64,9 +68,11 @@ bool input_self_test()
     axis(3, -32768);
     r36s::Input input = device.end_frame();
     bool ok = input.look_x == 1 && input.look_y == -1 && input.move_x == 0 && input.move_y == 0;
-    Game game{.phase = Phase::Play};
+    Game game;
+    game.phase = Phase::Play;
+    start_site(game, 0, false);
     update(game, input, 0.10f);
-    ok &= game.rover.x == 0 && game.rover.z == lunar::pad.z && game.camera.yaw < 0 &&
+    ok &= game.rover.x == 0 && game.rover.z == game.world->pad.z && game.camera.yaw < 0 &&
           game.camera.pitch < Camera{}.pitch;
     axis(0, 32767);
     axis(1, -32768);
@@ -137,14 +143,11 @@ struct Timings {
 
     void report(bool headless, const Game &game, int frames) const
     {
-        const char *outcome = "active";
-        if (game.phase == Phase::Won) {
-            outcome = "won";
-        } else if (game.phase == Phase::Lost) {
-            outcome = "lost";
-        }
-        printf("mission: %s | %d/%zu cells | %.2f s left | %d frames\n",
-               outcome, game.count(), cells.size(), static_cast<double>(game.remaining), frames);
+        const char *outcome = game.won ? "won" : "lost";
+        printf("mission: %s | %d/%zu cells delivered | %d/%zu towers | %.2f s left | %d frames\n",
+               outcome, game.delivered_total(), game.world ? game.world->towers().size() * game.world->site.cells_per_tower : 0,
+               game.online_towers(), game.world ? game.world->towers().size() : 0,
+               static_cast<double>(game.remaining), frames);
         if (measured == 0) {
             return;
         }
@@ -158,21 +161,52 @@ struct Timings {
     }
 };
 
+std::uint32_t world_id(const Game &game)
+{
+    return game.site_index >= 0 ? 1u + static_cast<std::uint32_t>(game.site_index)
+                                : 1000u + static_cast<std::uint32_t>(game.endless_sector);
+}
+
 bool self_test(Scene &scene)
 {
     if (!input_self_test() || !game_self_test()) {
         return false;
     }
+    Game game;
+    start_site(game, 0, false);
+    scene.load(*game.world);
+    scene.set_world_id(world_id(game));
     const auto renderer = r36s::vulkan_open(r36s::vulkan_library(), self_test_width, self_test_height,
                                             scene.geometry());
-    const bool ok = renderer && scene.depth_self_test(*renderer) && scene.camera_self_test(*renderer);
+    const bool ok = renderer && scene.depth_self_test(*renderer) && scene.camera_self_test(*renderer, game) &&
+                    scene.lamp_self_test(*renderer, game);
     printf("self-test: %s\n", ok ? "ok" : "failed");
     return ok;
 }
 
-bool run(Scene &scene, bool headless, int width, int height)
+bool run(Scene &scene, bool headless, int window_width, int window_height, const std::optional<bool> &resolution_override)
 {
-    const auto renderer = r36s::vulkan_open(r36s::vulkan_library(), width, height, scene.geometry());
+    Game game;
+    const r36s::RunOptions options = r36s::run_options();
+    const auto save_path = r36s::save_path("r36s-lunar-relay.sav");
+    if (options.persist_saves) {
+        game.profile = load_profile(save_path);
+    }
+    const auto scene_size = [&](bool half) {
+        return std::pair{half ? window_width / 2 : window_width, half ? window_height / 2 : window_height};
+    };
+    bool half = resolution_override.value_or(!game.profile.full_resolution);
+    auto [width, height] = scene_size(half);
+    const int first = std::min(unlocked_sites(game.profile) - 1, site_count - 1);
+    start_site(game, first, false);
+    game.phase = Phase::Title;
+    game.menu = {};
+    if (options.debug_state) {
+        debug_state(game, options.debug_state);
+    }
+    scene.load(*game.world);
+    scene.set_world_id(world_id(game));
+    auto renderer = r36s::vulkan_open(r36s::vulkan_library(), width, height, scene.geometry());
     if (!renderer) {
         return false;
     }
@@ -183,19 +217,36 @@ bool run(Scene &scene, bool headless, int width, int height)
     ViewKeys view_keys;
     if (!headless) {
         sdl.emplace(SDL_INIT_VIDEO);
-        if (!*sdl || !display.open(title, screen_width, screen_height, width, height) ||
+        if (!*sdl || !display.open(title, window_width, window_height, width, height) ||
             !hud.emplace(*display.renderer()).open()) {
             fprintf(stderr, "presentation: %s\n", SDL_GetError());
             return false;
         }
         input.emplace();
     }
-
-    Game game;
-    const r36s::RunOptions options = r36s::run_options();
-    if (options.debug_state) {
-        debug_state(game, options.debug_state);
+    r36s::Sound music;
+    r36s::Audio audio;
+    const bool audio_ok = options.audio && audio.open();
+    if (audio_ok) {
+        printf("audio: %s\n", SDL_GetCurrentAudioDriver());
+        if (!r36s::run_music(audio, "R36S_LUNAR_RELAY_MUSIC", 0.30f, music)) {
+            fprintf(stderr, "audio: continuing without music\n");
+        }
     }
+
+    auto saved_profile = game.profile;
+    bool save_ok = true;
+    const auto persist = [&] {
+        if (options.persist_saves && game.profile != saved_profile) {
+            if (save_profile(save_path, game.profile)) {
+                saved_profile = game.profile;
+            } else {
+                save_ok = false;
+                fprintf(stderr, "save failed: %s\n", save_path.c_str());
+            }
+        }
+    };
+
     const int limit = headless && options.frames == 0 ? 1 : options.frames;
     const int skip = limit > warmup || limit == 0 ? warmup : 0;
     r36s::Clock clock;
@@ -221,12 +272,40 @@ bool run(Scene &scene, bool headless, int width, int height)
         if (options.autoplay) {
             controls = autopilot(game);
         }
-
         const float delta = r36s::run_delta(options, clock);
-        update(game, controls, delta);
+        const Events events = update_game(game, controls, delta);
+        if (audio_ok) {
+            sound_events(audio, events);
+        }
+        persist();
         if (game.quit_requested) {
             break;
         }
+        if (const bool want_half = resolution_override.value_or(!game.profile.full_resolution); want_half != half) {
+            half = want_half;
+            std::tie(width, height) = scene_size(half);
+            renderer.reset();
+            renderer = r36s::vulkan_open(r36s::vulkan_library(), width, height, scene.geometry());
+            if (!renderer) {
+                fprintf(stderr, "vulkan: could not reopen at the new resolution\n");
+                return false;
+            }
+            if (!headless && !display.resize(width, height)) {
+                fprintf(stderr, "presentation: could not resize to %dx%d\n", width, height);
+                return false;
+            }
+        }
+        if (scene.world_id() != world_id(game)) {
+            scene.load(*game.world);
+            scene.set_world_id(world_id(game));
+            renderer.reset();
+            renderer = r36s::vulkan_open(r36s::vulkan_library(), width, height, scene.geometry());
+            if (!renderer) {
+                fprintf(stderr, "vulkan: could not reopen for the new site\n");
+                return false;
+            }
+        }
+
         const Uint64 start = SDL_GetPerformanceCounter();
         const auto *pixels = r36s::vulkan_draw(*renderer, scene.frame(game));
         const Uint64 rendered = SDL_GetPerformanceCounter();
@@ -242,7 +321,7 @@ bool run(Scene &scene, bool headless, int width, int height)
                 fprintf(stderr, "presentation: %s\n", SDL_GetError());
                 return false;
             }
-            hud->draw(game, frame_rate.fps());
+            hud->draw(game, frame_rate.fps(), pixels, width, height);
             upload = SDL_GetPerformanceCounter() - rendered;
             if (capture && !display.capture(capture)) {
                 fprintf(stderr, "screenshot: %s\n", SDL_GetError());
@@ -265,10 +344,13 @@ bool run(Scene &scene, bool headless, int width, int height)
         }
         ++frames;
     }
+    persist();
     if (limit > 0 || options.autoplay) {
         timings.report(headless, game, frames);
+        printf("profile: salvage=%d cleared=%u endless=%d\n", game.profile.salvage, game.profile.cleared,
+               game.profile.endless_best);
     }
-    return true;
+    return save_ok;
 }
 
 } // namespace
@@ -277,7 +359,7 @@ int main(int argc, char **argv)
 {
     bool test = false;
     bool headless = false;
-    bool half = false;
+    std::optional<bool> resolution;
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument{argv[index]};
         if (argument == "--self-test") {
@@ -285,16 +367,14 @@ int main(int argc, char **argv)
         } else if (argument == "--headless") {
             headless = true;
         } else if (argument == "--full-res") {
-            half = false;
+            resolution = false;
         } else if (argument == "--half-res") {
-            half = true;
+            resolution = true;
         } else {
             printf("用法：%s [--self-test] [--headless] [--full-res | --half-res]\n", argv[0]);
             return argument == "--help" || argument == "-h" ? 0 : 2;
         }
     }
     Scene scene;
-    const int width = half ? screen_width / 2 : screen_width;
-    const int height = half ? screen_height / 2 : screen_height;
-    return (test ? self_test(scene) : run(scene, headless, width, height)) ? 0 : 1;
+    return (test ? self_test(scene) : run(scene, headless, screen_width, screen_height, resolution)) ? 0 : 1;
 }

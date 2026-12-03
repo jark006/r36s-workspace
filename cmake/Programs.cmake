@@ -44,6 +44,9 @@ endfunction()
 
 function(r36s_vulkan_test_environment name)
   if(R36S_SANITIZE AND TEST ${name})
+    # Desktop Vulkan drivers keep command-pool allocations alive after vkDestroyInstance;
+    # they are not owned by the program, so leak checking only reports driver noise.
+    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
     find_file(R36S_VULKAN_LAVAPIPE_MANIFEST
       NAMES lvp_icd.json "lvp_icd.${CMAKE_SYSTEM_PROCESSOR}.json"
       PATHS /etc/vulkan/icd.d /usr/local/share/vulkan/icd.d /usr/share/vulkan/icd.d)

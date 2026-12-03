@@ -42,11 +42,17 @@ struct VulkanBatch {
     std::uint32_t instance_count;
 };
 
+/* Sixteen floats after the view matrix, visible to both shader stages:
+   camera xyz + fog end, lamp position + range, lamp direction + intensity,
+   night amount, flare amount, sun intensity and ambient scale. */
+using VulkanLighting = std::array<float, 16>;
+
 struct VulkanFrame {
     Mat4 view_projection;
     std::span<const VulkanInstance> instances;
     std::span<const VulkanBatch> batches; // One consecutive range of instances per batch.
     std::array<float, 4> clear_color;
+    VulkanLighting lighting{};
 };
 
 const char *vulkan_library();
@@ -57,6 +63,7 @@ const std::uint8_t *vulkan_draw(VulkanOffscreen &vk, const VulkanFrame &frame);
 class VulkanDisplay {
 public:
     bool open(const char *title, int width, int height, int image_width, int image_height);
+    bool resize(int image_width, int image_height);
     bool upload(const std::uint8_t *pixels) const;
     SDL_Renderer *renderer() const { return renderer_.get(); }
     bool capture(const char *path) const;

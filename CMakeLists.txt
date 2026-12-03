@@ -18,7 +18,7 @@ option(R36S_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(R36S_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(R36S_THIRD_PARTY "Enable third-party libraries and the media diagnostic" OFF)
 option(R36S_VULKAN_PROBE "Build the experimental Vulkan diagnostic" OFF)
-option(R36S_VULKAN_DEMO "Build the Lunar Relay Vulkan game" OFF)
+option(R36S_VULKAN_DEMO "Build the Lunar Relay game" ON)
 
 include(CTest)
 include(cmake/SDL2.cmake)

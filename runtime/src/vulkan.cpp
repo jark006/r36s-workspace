@@ -1,5 +1,7 @@
 #include "r36s_vulkan.hpp"
 
+#include <algorithm>
+
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 
@@ -445,7 +447,8 @@ static VkShaderModule load_shader(VulkanOffscreen *vk, const char *name)
 
 static bool create_pipeline(VulkanOffscreen *vk, const VulkanGeometry *geometry)
 {
-    const VkPushConstantRange camera{VK_SHADER_STAGE_VERTEX_BIT, 0, 16 * sizeof(float)};
+    const VkPushConstantRange camera{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                      0, 32 * sizeof(float)};
     VkPipelineLayoutCreateInfo layout{};
     layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     if (geometry) {
@@ -586,8 +589,12 @@ static bool record_frame(VulkanOffscreen *vk, const VulkanFrame *frame)
         const VkDeviceSize offsets[]{0, 0};
         vk->CmdBindVertexBuffers(vk->command, 0, std::size(buffers), buffers, offsets);
         vk->CmdBindIndexBuffer(vk->command, vk->mesh.handle, vk->index_offset, VK_INDEX_TYPE_UINT16);
-        vk->CmdPushConstants(vk->command, vk->layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
-                             16 * sizeof(float), frame->view_projection.m.data());
+        std::array<float, 32> constants{};
+        std::ranges::copy(frame->view_projection.m, constants.begin());
+        std::ranges::copy(frame->lighting, constants.begin() + 16);
+        vk->CmdPushConstants(vk->command, vk->layout,
+                             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                             constants.size() * sizeof(float), constants.data());
         std::uint32_t first_instance = 0;
         for (const auto &batch : frame->batches) {
             if (batch.instance_count != 0) {

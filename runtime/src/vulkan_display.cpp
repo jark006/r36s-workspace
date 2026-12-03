@@ -33,6 +33,22 @@ bool VulkanDisplay::open(const char *title, int width, int height, int image_wid
     return true;
 }
 
+bool VulkanDisplay::resize(int image_width, int image_height)
+{
+    if (texture_ && image_width == image_width_) {
+        return true;
+    }
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    SdlPtr<SDL_Texture, SDL_DestroyTexture> texture{SDL_CreateTexture(
+        renderer_.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, image_width, image_height)};
+    if (!texture) {
+        return false;
+    }
+    texture_ = std::move(texture);
+    image_width_ = image_width;
+    return true;
+}
+
 bool VulkanDisplay::upload(const std::uint8_t *pixels) const
 {
     return SDL_UpdateTexture(texture_.get(), nullptr, pixels, image_width_ * 4) == 0 &&

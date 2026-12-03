@@ -164,7 +164,8 @@ def install(bundle, program, ports, register_menu, capture):
         raise ValueError(f"{name} has no Ports release. Use device.py smoke or payload/run.sh in a development directory.")
     payload = bundle / "payload"
     # Verify the uploaded copy on the device before touching Ports.
-    subprocess.run([payload / "run.sh", "--self-test"], cwd=payload, check=True, timeout=15)
+    # A full-game self-test can sweep every campaign site, so allow a few minutes.
+    subprocess.run([payload / "run.sh", "--self-test"], cwd=payload, check=True, timeout=180)
     smoke(payload / "run.sh", program, capture.with_name("staged-" + capture.name))
 
     ports = ports.resolve()
@@ -249,7 +250,7 @@ def main():
             if not 1 <= args.frames <= 1200:
                 raise ValueError("--frames must be in [1, 1200]")
             launcher = bundle / "payload/run.sh"
-            subprocess.run([launcher, "--self-test"], check=True, timeout=15)
+            subprocess.run([launcher, "--self-test"], check=True, timeout=180)
             smoke(launcher, program, capture, frames=args.frames, state=args.state, audio=args.audio)
     except (OSError, ValueError, KeyError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
         print(f"error: {error}", file=sys.stderr)
